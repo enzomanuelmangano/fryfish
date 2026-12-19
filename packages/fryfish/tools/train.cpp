@@ -224,6 +224,20 @@ int main(int argc, char** argv) {
   std::uniform_real_distribution<float> small(-0.1f, 0.1f);
   for (size_t i = 0; i < COUNT; i++) flat(w)[i] = small(seedling);
   std::memset(w.outputBias, 0, sizeof w.outputBias);
+  if (const char* path = std::getenv("FROM")) {  // go on from a network already trained
+    static Network q;
+    std::FILE* f = std::fopen(path, "rb");
+    if (!f || std::fread(&q, 1, sizeof q, f) != sizeof q) return std::printf("cannot read %s\n", path), 1;
+    std::fclose(f);
+    for (int i = 0; i < INPUTS; i++)
+      for (int h = 0; h < HIDDEN; h++) w.features[i][h] = float(q.features[i][h]) / Network::QA;
+    for (int h = 0; h < HIDDEN; h++) w.bias[h] = float(q.bias[h]) / Network::QA;
+    for (int b = 0; b < OUTPUT_BUCKETS; b++) {
+      for (int h = 0; h < WIDTH; h++) w.output[b][h] = float(q.output[b][h]) / Network::QB;
+      w.outputBias[b] = float(q.outputBias[b]) / (Network::QA * Network::QB);
+    }
+  }
+  const float top = std::getenv("RATE") ? float(std::atof(std::getenv("RATE"))) : 1e-3f;
 
   std::vector<std::unique_ptr<Weights>> grads;
   for (int i = 0; i < threads; i++) grads.push_back(std::make_unique<Weights>());
@@ -238,7 +252,7 @@ int main(int argc, char** argv) {
     for (size_t s = 0; s < steps; s++) {
       step++;
       const float progress = float(step) / float(allSteps);
-      const float rate = 5e-6f + (1e-3f - 5e-6f) * 0.5f * (1 + std::cos(progress * 3.14159265f));
+      const float rate = 5e-6f + (top - 5e-6f) * 0.5f * (1 + std::cos(progress * 3.14159265f));
       const float c1 = 1 - std::pow(0.9f, float(std::min<size_t>(step, 10000))), c2 = 1 - std::pow(0.999f, float(std::min<size_t>(step, 100000)));
 
       const std::function<void(int)> gradients = [&](int t) {
