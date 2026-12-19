@@ -86,7 +86,7 @@ jobs:
   # The packed package, installed in an app, on a phone's system.
   ios:
     name: App on iOS
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -100,7 +100,7 @@ jobs:
       - name: Build
         working-directory: example
         run: |
-          sudo xcode-select -switch "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          sudo xcode-select -switch "$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
           xcodebuild -version
           bunx expo prebuild -p ios
           set -o pipefail
