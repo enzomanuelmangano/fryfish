@@ -3,7 +3,7 @@
 // just good enough to play the first games a network can learn from.
 #include <cstdlib>
 
-#include "../cpp/core/network.h"
+#include "../cpp/network.h"
 
 namespace fry {
 

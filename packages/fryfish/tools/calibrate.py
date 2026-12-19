@@ -25,7 +25,7 @@ import re
 import subprocess
 
 HERE = pathlib.Path(__file__).parent
-LEVELS = HERE / "../cpp/core/levels.h"
+LEVELS = HERE / "../cpp/levels.h"
 RUNGS = 41
 # Ratings to ask the yardstick for, and how many positions it looks at then. It
 # chooses its move at a depth that goes with the rating, and these are enough to

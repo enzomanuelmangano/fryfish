@@ -1,4 +1,4 @@
-import { fryfish, type Fryfish } from 'fryfish'
+import { fryfish, type Fryfish } from 'react-native-fryfish'
 
 import answers from './answers.json'
 

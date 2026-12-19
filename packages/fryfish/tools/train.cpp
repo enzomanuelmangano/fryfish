@@ -20,7 +20,7 @@
 #include <thread>
 #include <vector>
 
-#include "../cpp/core/network.h"
+#include "../cpp/network.h"
 #include "sample.h"
 
 using namespace fry;

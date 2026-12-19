@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "../cpp/core/network.h"
+#include "../cpp/network.h"
 
 inline void loadNetwork(const char* path) {
   static fry::Network loaded;

@@ -7,7 +7,7 @@
 #include <random>
 #include <thread>
 
-#include "../cpp/core/player.h"
+#include "../cpp/player.h"
 
 using namespace fry;
 

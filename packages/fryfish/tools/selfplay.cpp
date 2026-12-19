@@ -6,7 +6,7 @@
 #include <random>
 #include <thread>
 
-#include "../cpp/core/search.h"
+#include "../cpp/search.h"
 #include "sample.h"
 #ifdef FRYFISH_NETWORK_FILE
 #include "load-network.h"

@@ -4,7 +4,7 @@
 //   answers > answers.json        after a change that is meant to move them
 #include <cstdio>
 
-#include "../cpp/core/player.h"
+#include "../cpp/player.h"
 
 using namespace fry;
 

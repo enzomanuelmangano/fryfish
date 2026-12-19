@@ -7,7 +7,7 @@
 #include <sstream>
 #include <thread>
 
-#include "../cpp/core/player.h"
+#include "../cpp/player.h"
 #ifdef FRYFISH_NETWORK_FILE
 #include "load-network.h"
 #endif
@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
     in >> word;
     if (word == "uci") {
       std::cout << "id name Fryfish\nid author Reactiive\noption name Hash type spin default 16 min 1 max 1024\n"
-                   // How a level plays: careless, blur, nodes (core/player.h).
+                   // How a level plays: careless, blur, nodes (cpp/player.h).
                    "option name Style type string default\nuciok" << std::endl;
     } else if (word == "isready") {
       std::cout << "readyok" << std::endl;

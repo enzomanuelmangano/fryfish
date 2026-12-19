@@ -1,0 +1,82 @@
+{
+  "name": "react-native-fryfish",
+  "version": "0.1.0-beta.0",
+  "description": "Fryfish, a small chess engine, for React Native: it plays at any level from 100 to 3100, and analyses",
+  "main": "./lib/commonjs/index.js",
+  "module": "./lib/module/index.js",
+  "types": "./lib/typescript/index.d.ts",
+  "react-native": "./src/index.ts",
+  "source": "./src/index.ts",
+  "files": [
+    "src",
+    "lib",
+    "!**/__tests__",
+    "cpp",
+    "nitrogen",
+    "android/build.gradle",
+    "android/gradle.properties",
+    "android/CMakeLists.txt",
+    "android/src",
+    "nitro.json",
+    "*.podspec",
+    "react-native.config.js"
+  ],
+  "scripts": {
+    "build": "bob build",
+    "specs": "nitrogen",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src && tests/run.sh",
+    "prepack": "bun run build && rm cpp/core && cp -R ../fryfish/cpp cpp/core",
+    "postpack": "rm -rf cpp/core && ln -s ../../fryfish/cpp cpp/core"
+  },
+  "keywords": [
+    "react-native",
+    "ios",
+    "android",
+    "nitro",
+    "chess",
+    "chess-engine",
+    "nnue",
+    "uci"
+  ],
+  "license": "MIT",
+  "author": "Enzo Manuel Mangano <enzomanuelmangano@gmail.com> (https://github.com/enzomanuelmangano)",
+  "homepage": "https://github.com/enzomanuelmangano/fryfish#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/enzomanuelmangano/fryfish.git",
+    "directory": "packages/react-native-fryfish"
+  },
+  "bugs": {
+    "url": "https://github.com/enzomanuelmangano/fryfish/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "peerDependencies": {
+    "react-native": "*",
+    "react-native-nitro-modules": ">=0.37.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "nitrogen": "0.37.1",
+    "react-native-builder-bob": "^0.40.13",
+    "react-native-nitro-modules": "0.37.1",
+    "typescript": "^5.9.0"
+  },
+  "react-native-builder-bob": {
+    "source": "src",
+    "output": "lib",
+    "targets": [
+      "commonjs",
+      "module",
+      [
+        "typescript",
+        {
+          "project": "tsconfig.build.json"
+        }
+      ]
+    ]
+  }
+}

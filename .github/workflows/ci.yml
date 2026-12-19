@@ -26,9 +26,14 @@ jobs:
           bun-version: 1.3.13
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun run test
+      - run: bun test packages/react-native-fryfish/src
+      - name: The module, watched for two threads on the same thing
+        working-directory: packages/react-native-fryfish
+        run: SANITIZE=thread tests/run.sh
+      - name: The engine builds with CMake
+        run: cmake -S packages/fryfish -B /tmp/engine && cmake --build /tmp/engine -j4 && echo quit | /tmp/engine/fryfish-uci
       - name: nitrogen/ is what the spec makes
-        run: bun run specs && git diff --exit-code nitrogen
+        run: bun run specs && git diff --exit-code
 
   # The same tests on every kind of processor. `answers` compares what the
   # engine says with tests/answers.json: one difference anywhere is a failure.
@@ -53,9 +58,12 @@ jobs:
       - if: matrix.m32
         run: sudo apt-get update -qq && sudo apt-get install -y -qq g++-multilib
       - run: tools/build.sh ../build
+        working-directory: packages/fryfish
       - run: tools/test.sh build
+        working-directory: packages/fryfish
       - name: 1,500 puzzles
         if: ${{ !matrix.sanitize }}
+        working-directory: packages/fryfish
         run: build/puzzles tests/puzzles.csv 60000 88 2> missed.txt
 
   # Does a change make it weaker? The new engine plays the old one.
@@ -70,10 +78,10 @@ jobs:
       - name: The engine before this change
         run: |
           git worktree add -q ../before "origin/$GITHUB_BASE_REF"
-          ../before/tools/build.sh ../build
-          tools/build.sh ../build
+          ../before/packages/fryfish/tools/build.sh ../build
+          packages/fryfish/tools/build.sh ../build
       - name: 1,000 games
-        run: tools/match.py build/uci ../before/build/uci --games 1000 --nodes 8000 --least -25
+        run: packages/fryfish/tools/match.py packages/fryfish/build/uci ../before/packages/fryfish/build/uci --games 1000 --nodes 8000 --least -25
 
   # The packed package, installed in an app, on a phone's system.
   ios:

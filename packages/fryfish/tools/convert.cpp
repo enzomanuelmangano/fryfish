@@ -11,8 +11,8 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "../cpp/core/position.h"
-#include "../cpp/core/attacks.h"
+#include "../cpp/position.h"
+#include "../cpp/attacks.h"
 #include "sample.h"
 
 using namespace fry;

@@ -24,14 +24,14 @@ jobs:
         part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - run: tools/build.sh ../build
+      - run: packages/fryfish/tools/build.sh ../build
       - name: Solve every 20th puzzle
         env:
           NODES: ${{ inputs.nodes }}
         run: |
           sudo apt-get install -y -qq zstd
           curl -sSf --retry 5 https://database.lichess.org/lichess_db_puzzle.csv.zst | zstd -dc | awk 'NR > 1 && NR % 20 == ${{ matrix.part }}' > part.csv
-          build/puzzles part.csv "$NODES" 2> missed.txt | tee solved.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          packages/fryfish/build/puzzles part.csv "$NODES" 2> missed.txt | tee solved.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: part-${{ matrix.part }}

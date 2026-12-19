@@ -1,89 +1,20 @@
 {
-  "name": "fryfish",
+  "name": "fryfish-repo",
   "version": "0.1.0-beta.0",
-  "description": "A small chess engine for React Native: it plays at any level from 100 to 3100, and analyses",
-  "main": "./lib/commonjs/index.js",
-  "types": "./lib/typescript/index.d.ts",
-  "react-native": "./src/index.ts",
-  "source": "./src/index.ts",
-  "files": [
-    "src",
-    "lib",
-    "!**/__tests__",
-    "cpp",
-    "nitrogen",
-    "android/build.gradle",
-    "android/gradle.properties",
-    "android/CMakeLists.txt",
-    "android/src",
-    "nitro.json",
-    "*.podspec",
-    "react-native.config.js"
+  "private": true,
+  "workspaces": [
+    "packages/*"
   ],
   "scripts": {
-    "specs": "nitrogen",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test src",
-    "engine": "tools/build.sh ../build && tools/test.sh build",
-    "build": "bob build",
+    "test": "bun run --filter './packages/*' test",
+    "typecheck": "bun run --filter react-native-fryfish typecheck",
+    "specs": "bun run --filter react-native-fryfish specs",
     "release": "release-it"
   },
-  "license": "MIT",
-  "author": "Enzo Manuel Mangano <enzomanuelmangano@gmail.com> (https://github.com/enzomanuelmangano)",
-  "homepage": "https://github.com/enzomanuelmangano/fryfish#readme",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/enzomanuelmangano/fryfish.git"
-  },
-  "peerDependencies": {
-    "react-native": "*",
-    "react-native-nitro-modules": ">=0.37.0"
-  },
-  "devDependencies": {
-    "@types/bun": "^1.3.0",
-    "nitrogen": "0.37.1",
-    "react-native-nitro-modules": "0.37.1",
-    "typescript": "^5.9.0",
-    "react-native-builder-bob": "^0.40.13",
-    "release-it": "^19.0.0",
-    "@release-it/conventional-changelog": "^10.0.0"
-  },
-  "prettier": {
-    "semi": false,
-    "singleQuote": true
-  },
-  "module": "./lib/module/index.js",
-  "keywords": [
-    "react-native",
-    "ios",
-    "android",
-    "nitro",
-    "chess",
-    "chess-engine",
-    "nnue",
-    "uci"
-  ],
-  "bugs": {
-    "url": "https://github.com/enzomanuelmangano/fryfish/issues"
-  },
-  "publishConfig": {
-    "registry": "https://registry.npmjs.org/",
-    "access": "public"
-  },
   "packageManager": "bun@1.3.13",
-  "react-native-builder-bob": {
-    "source": "src",
-    "output": "lib",
-    "targets": [
-      "commonjs",
-      "module",
-      [
-        "typescript",
-        {
-          "project": "tsconfig.build.json"
-        }
-      ]
-    ]
+  "devDependencies": {
+    "@release-it/conventional-changelog": "^10.0.0",
+    "release-it": "^19.0.0"
   },
   "release-it": {
     "git": {
@@ -99,14 +30,18 @@
     "hooks": {
       "before:init": [
         "bun run typecheck",
-        "bun run test",
-        "bun run engine"
-      ]
+        "bun run test"
+      ],
+      "after:bump": "node scripts/version.mjs"
     },
     "plugins": {
       "@release-it/conventional-changelog": {
         "preset": "angular"
       }
     }
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true
   }
 }

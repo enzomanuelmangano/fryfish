@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <random>
 
-#include "../cpp/core/position.h"
+#include "../cpp/position.h"
 
 using namespace fry;
 

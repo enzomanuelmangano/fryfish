@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 out=${1:-build}
 mkdir -p "$out"
-core=../cpp/core
+core=../cpp
 case "$(uname -m)" in arm64 | aarch64) cpu=-mcpu=native ;; *) cpu=-march=native ;; esac
 flags=(-std=c++20 -O3 "$cpu" -pthread -Wall -Wextra)
 [ -n "${M32:-}" ] && flags=(-m32 -msse2 -std=c++20 -O3 -pthread -Wall -Wextra)
@@ -30,5 +30,4 @@ if [ -f "$core/network-weights.cpp" ]; then
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" ../tests/engine.cpp -o "$out/engine"
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" ../tests/answers.cpp -o "$out/answers"
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" ../tests/puzzles.cpp -o "$out/puzzles"
-  ${CXX:-clang++} "${flags[@]}" "${net[@]}" -I../tests/nitro-stub -I../cpp ../cpp/HybridFryfish.cpp ../tests/module.cpp -o "$out/module"
 fi

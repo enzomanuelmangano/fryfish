@@ -1,8 +1,8 @@
-# Publishes fryfish to npm on a version tag, as pressto and ennio do.
+# Publishes fryfish and react-native-fryfish to npm on a version tag, as pressto and ennio do.
 #
 # Auth: npm OIDC Trusted Publishing, no long-lived NPM_TOKEN. GitHub mints a
 # short-lived signed identity (`id-token: write`); npm matches it against the
-# trusted publisher registered for fryfish (repo + this file + environment).
+# trusted publisher registered for each of the two (repo + this file + environment).
 # Provenance comes from the same identity.
 #
 # Approval: `release` is a protected GitHub Environment with a required
@@ -38,7 +38,6 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - run: bun install --frozen-lockfile
-      - run: bun run build
 
       - name: The tag and package.json name the same version
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
@@ -52,4 +51,6 @@ jobs:
             *-*) DIST_TAG=beta ;;
             *)   DIST_TAG=latest ;;
           esac
-          npm publish --provenance --access public --tag "$DIST_TAG"
+          for package in fryfish react-native-fryfish; do
+            (cd "packages/$package" && npm publish --provenance --access public --tag "$DIST_TAG")
+          done

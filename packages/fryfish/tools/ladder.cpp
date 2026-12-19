@@ -10,7 +10,7 @@
 #include <random>
 #include <thread>
 
-#include "../cpp/core/player.h"
+#include "../cpp/player.h"
 #ifdef FRYFISH_NETWORK_FILE
 #include "load-network.h"
 #endif

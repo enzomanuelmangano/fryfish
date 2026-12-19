@@ -1,11 +1,11 @@
 # The engine
 
-A chess engine in C++ behind Nitro. Offline, one thread, no third-party code. Commands: `tools.md`.
+A chess engine in C++ (`packages/fryfish`) and its Nitro module (`packages/react-native-fryfish`). Offline, one thread, no third-party code. Commands: `tools.md`.
 
 ## What it is
 
-- `cpp/core` is plain C++20 and knows nothing of Nitro, so the same files build on a computer for tests and calibration. `HybridFryfish` adds a queue, a thread and promises.
-- `core/position` rules, `core/search` principal variation search, `core/network` the evaluation (768 inputs, kings mirrored → 256×2 → 8 outputs by material, int16, NEON on arm, plain loops elsewhere), `core/player` a level.
+- `fryfish/cpp` is plain C++20 and knows nothing of Nitro, so the same files build on a computer for tests and calibration. `HybridFryfish` adds a queue, a thread and promises.
+- `cpp/position` rules, `cpp/search` principal variation search, `cpp/network` the evaluation (768 inputs, kings mirrored → 256×2 → 8 outputs by material, int16, NEON on arm, plain loops elsewhere), `cpp/player` a level.
 - **The network is trained only on the engine's own games.** Never on another engine's games or scores, and no other engine ships. Stockfish is used on a computer, as a yardstick with a rating (`UCI_Elo`), and that is all.
 
 ## Light: keep it so
@@ -18,7 +18,7 @@ A chess engine in C++ behind Nitro. Offline, one thread, no third-party code. Co
 
 ## Levels
 
-- A level is a `Style`: `careless` (chance of not looking at the reply), `blur` (centipawns of noise on every evaluation), `nodes`. `core/levels.h` holds one per 100 points and `styleOf` goes between them smoothly.
+- A level is a `Style`: `careless` (chance of not looking at the reply), `blur` (centipawns of noise on every evaluation), `nodes`. `cpp/levels.h` holds one per 100 points and `styleOf` goes between them smoothly.
 - **The noise belongs to the position** (a hash of its key and the seed), not to the moment: the search stays consistent, and game + level + seed always give the same move.
 - **Weakness must be smooth or it cannot be calibrated.** The first design (choose among the best few lines with a margin) had plateaus (54 draws in 60) and cliffs (+708) between neighbours. Noise in the evaluation has neither.
 - **`levels.h` is measured, never edited.** Run `calibrate.py` after any change to network, search or player: each moves every level. Then `ladder levels 400` to check.
@@ -28,7 +28,7 @@ A chess engine in C++ behind Nitro. Offline, one thread, no third-party code. Co
 
 ## Scores
 
-- `score` is in centipawns as chess players read them: +100 wins half of the games, the definition Stockfish uses. `centipawns` (`core/search.cpp`) turns the search's own unit into it, by men on the board, from our own games (`unit.py`). Nobody scales it again outside the engine.
+- `score` is in centipawns as chess players read them: +100 wins half of the games, the definition Stockfish uses. `centipawns` (`cpp/search.cpp`) turns the search's own unit into it, by men on the board, from our own games (`unit.py`). Nobody scales it again outside the engine.
 - One fixed factor would be wrong: against Stockfish on 2,100 positions the raw score ran 0.9 times with 26+ men, 1.3 with 18–26, 1.4 with 10–18. Far from level (over +5) ours stays higher; both say the same thing there.
 - Same side ahead in all but 0.5% of 800 positions, 150,000 nodes each.
 
