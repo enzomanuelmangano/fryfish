@@ -1,0 +1,53 @@
+# The whole Lichess puzzle database (CC0, over 6 million) through our engine.
+# By hand, for a new network or a big change to the search: about an hour and a
+# half on 20 machines. The missed ones are in the artifacts.
+name: all puzzles
+
+on:
+  workflow_dispatch:
+    inputs:
+      nodes:
+        description: Positions to look at for each move
+        default: '60000'
+
+permissions:
+  contents: read
+
+jobs:
+  solve:
+    name: Part ${{ matrix.part }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: tools/build.sh ../build
+      - name: Solve every 20th puzzle
+        env:
+          NODES: ${{ inputs.nodes }}
+        run: |
+          sudo apt-get install -y -qq zstd
+          curl -sSf --retry 5 https://database.lichess.org/lichess_db_puzzle.csv.zst | zstd -dc | awk 'NR > 1 && NR % 20 == ${{ matrix.part }}' > part.csv
+          build/puzzles part.csv "$NODES" 2> missed.txt | tee solved.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: part-${{ matrix.part }}
+          path: |
+            missed.txt
+            solved.txt
+  total:
+    name: Total
+    needs: solve
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - run: |
+          cat part-*/solved.txt | awk '$3 == "of" { good[$1] += $2; all[$1] += $4 } END { for (k in all) printf "%s  %d of %d  %.3f%%\n", k, good[k], all[k], 100 * good[k] / all[k] }' | sort | tee -a "$GITHUB_STEP_SUMMARY"
+          cat part-*/missed.txt | sort -k2n > missed.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: missed
+          path: missed.txt

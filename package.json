@@ -24,7 +24,7 @@
     "specs": "nitrogen",
     "typecheck": "tsc --noEmit",
     "test": "bun test src",
-    "engine": "tools/build.sh ../build && build/tests && build/engine-tests",
+    "engine": "tools/build.sh ../build && tools/test.sh build",
     "build": "bob build",
     "release": "release-it"
   },

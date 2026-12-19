@@ -1,0 +1,24 @@
+{
+  "name": "fryfish-example",
+  "version": "0.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "package": "cd .. && bun run build && npm pack --pack-destination example && mv example/fryfish-*.tgz example/fryfish.tgz",
+    "typecheck": "tsc --noEmit",
+    "ios": "expo run:ios",
+    "android": "expo run:android"
+  },
+  "dependencies": {
+    "expo": "~58.1.4",
+    "expo-build-properties": "~58.0.0",
+    "fryfish": "file:./fryfish.tgz",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-nitro-modules": "0.37.1"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "typescript": "~6.0.3"
+  }
+}

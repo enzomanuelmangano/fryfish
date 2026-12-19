@@ -75,7 +75,10 @@ int main(int argc, char** argv) {
       in >> word >> name >> word;
       if (name == "MultiPV") in >> lines;
       Style s;
-      if (name == "Style" && in >> s.careless >> s.blur >> s.nodes) style = s;
+      if (name == "Style") {
+        if (in >> s.careless >> s.blur >> s.nodes) style = s;
+        else style.reset();  // any other word: at full strength again
+      }
     } else if (word == "ucinewgame") {
       finish();
       engine.clear();

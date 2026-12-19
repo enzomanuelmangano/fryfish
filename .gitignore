@@ -7,3 +7,9 @@ build-*/
 __pycache__/
 .DS_Store
 lib/
+example/ios/
+example/android/
+example/.expo/
+example/bun.lock
+example/expo-env.d.ts
+*.tgz

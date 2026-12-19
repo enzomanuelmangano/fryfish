@@ -30,14 +30,16 @@ Then a new native build. It has native code, so it does not run in Expo Go.
 | --- | --- |
 | `cpp/core` | the engine, plain C++20, no React Native |
 | `cpp/HybridFryfish` | the Nitro module around it |
-| `tools` | tests, levels, training, comparison with other engines |
+| `tools` | levels, training, comparison with other engines |
+| `tests` | what must hold, on a computer |
+| `example` | an app that checks the module on a phone |
 | `docs/engine.md` | how it works, what was measured, what not to do again |
 | `docs/tools.md` | the commands |
 | `docs/release.md` | how a version reaches npm |
 
 ```sh
 bun install
-bun run engine      # builds the tools and runs the engine's tests
+bun run engine      # builds and runs the engine's tests
 bun run specs       # after a change to Fryfish.nitro.ts
 bun run typecheck && bun run test
 ```
@@ -46,4 +48,3 @@ bun run typecheck && bun run test
 
 - The levels are being measured: `cpp/core/levels.h` is provisional.
 - The analysis is being brought close to Stockfish's. Stockfish is only ever run on a computer, as a yardstick: none of its code or network is here.
-- The package has not been built inside an app yet.
