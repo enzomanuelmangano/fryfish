@@ -46,7 +46,7 @@ jobs:
       - name: npm publish (OIDC + provenance)
         run: |
           # Trusted publishing needs npm >= 11.5.1, newer than the one Node 22 brings.
-          npm install -g npm@latest
+          npm install -g npm@11
           # A prerelease (0.2.0-beta.1) goes to `beta` and never takes `latest`.
           case "$GITHUB_REF_NAME" in
             *-*) DIST_TAG=beta ;;

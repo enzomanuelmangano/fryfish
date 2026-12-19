@@ -9,14 +9,12 @@ Same system as pressto and ennio: `release-it` on your computer makes the versio
 
 Commits named `feat:` and `fix:` end up in the release notes. A beta goes to the `beta` tag on npm and never takes `latest`.
 
-## Once, before the first one
+## The link between GitHub and npm
 
-A trusted publisher can only be added to a package that exists, so the first version leaves from a computer. The last command needs npm 11.15 or newer; the same form is on npmjs.com, Settings, Trusted Publisher.
+Made on 2026-12-19, after the first beta left from a computer (npm links only packages that exist). To make it again, with npm 11.15 or newer:
 
 ```sh
-npm login
-bun run build && npm publish
 npm trust github fryfish --file release.yml --repo enzomanuelmangano/fryfish --env release --allow-publish
 ```
 
-**npm forgets the trusted publisher if nothing goes out through it within 2 days.** Add it right before the second release, or add it again.
+**npm forgets a new link if nothing goes out through it within 2 days.**
