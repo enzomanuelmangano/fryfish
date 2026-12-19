@@ -1,0 +1,50 @@
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+apply from: "../nitrogen/generated/android/Fryfish+autolinking.gradle"
+apply plugin: "com.facebook.react"
+
+// What the app uses, or ours when it does not say.
+def setting(name) {
+  return rootProject.ext.has(name) ? rootProject.ext.get(name) : project.properties["Fryfish_" + name]
+}
+
+def architectures() {
+  def value = rootProject.getProperties().get("reactNativeArchitectures")
+  return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
+}
+
+android {
+  namespace = "com.margelo.nitro.fryfish"
+  ndkVersion = setting("ndkVersion")
+  compileSdkVersion = setting("compileSdkVersion").toInteger()
+
+  defaultConfig {
+    minSdkVersion = setting("minSdkVersion").toInteger()
+    externalNativeBuild {
+      cmake {
+        cppFlags "-frtti -fexceptions -Wall -Wextra"
+        arguments "-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+        abiFilters(*architectures())
+      }
+    }
+  }
+
+  externalNativeBuild {
+    cmake { path = file("CMakeLists.txt") }
+  }
+
+  buildFeatures { prefab = true }
+
+  packagingOptions {
+    excludes = [
+      "META-INF", "META-INF/**",
+      "**/libNitroModules.so", "**/libc++_shared.so", "**/libfbjni.so", "**/libjsi.so",
+      "**/libreactnative.so", "**/libhermes.so", "**/libhermesvm.so",
+    ]
+  }
+}
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+  implementation project(":react-native-nitro-modules")
+}

@@ -1,0 +1,1 @@
+{ "extends": "./tsconfig", "exclude": ["lib", "src/__tests__"] }

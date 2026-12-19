@@ -1,0 +1,276 @@
+// The network, the search and the player: what must hold whatever the weights.
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <random>
+#include <thread>
+
+#include "../cpp/core/player.h"
+
+using namespace fry;
+
+static int failures = 0;
+#define CHECK(what) \
+  do { \
+    if (!(what)) { \
+      std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #what); \
+      failures++; \
+    } \
+  } while (0)
+
+static Game game(const char* fen, const std::vector<std::string>& moves = {}) {
+  auto g = Game::from(fen, moves);
+  if (!g) std::printf("not a game: %s\n", fen), std::exit(1);
+  return *g;
+}
+
+static Limits nodes(uint64_t n) {
+  Limits l;
+  l.softNodes = n;
+  l.hardNodes = n * 2;
+  return l;
+}
+
+// The running sums equal sums made from scratch, after any moves and take-backs.
+static void runningSums() {
+  auto running = std::make_unique<Accumulators>(), fresh = std::make_unique<Accumulators>();
+  std::mt19937 random(3);
+  for (int round = 0; round < 300; round++) {
+    std::vector<Position> line(1);
+    line[0].setFen(Position::START);
+    running->reset(line[0]);
+    for (int step = 0; step < 200; step++) {
+      MoveList list;
+      line.back().generateLegal(list);
+      if (line.size() > 1 && (!list.size || line.size() > 120 || random() % 3 == 0)) {
+        running->pop();
+        line.pop_back();
+      } else if (list.size) {
+        const Move m = list[int(random() % unsigned(list.size))];
+        const Position next = line.back().after(m);
+        running->push(line.back(), next, m);
+        line.push_back(next);
+      }
+      if (random() % 2) {
+        fresh->reset(line.back());
+        CHECK(running->evaluate(line.back()) == fresh->evaluate(line.back()));
+      }
+    }
+  }
+}
+
+// The board turned round and the colours swapped is the same position.
+static void symmetry() {
+  auto a = std::make_unique<Accumulators>();
+  Position p, q;
+  p.setFen("r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9");
+  q.setFen("r3kb1r/pppq2pp/2n1bp2/3np3/8/2NP1NP1/PP2PPBP/R1BQ1RK1 b kq - 3 9");
+  a->reset(p);
+  const int forwards = a->evaluate(p);
+  a->reset(q);
+  CHECK(forwards == a->evaluate(q));
+}
+
+static void mates() {
+  Player player;
+  const struct { const char* fen; const char* best; int in; } cases[] = {
+      {"6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", "d1d8", 1},
+      {"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", "h5f7", 1},
+      {"r5rk/5p1p/5R2/4B3/8/8/7P/7K w - - 0 1", "f6a6", 3},
+      {"kbK5/pp6/1P6/8/8/8/8/R7 w - - 0 1", "a1a6", 2},
+  };
+  for (const auto& c : cases) {
+    const Result r = player.analyse(game(c.fen), nodes(300000));
+    CHECK(r.best().uci() == c.best);
+    CHECK(isMate(r.score) && mateIn(r.score) == c.in);
+  }
+  CHECK(player.analyse(game("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), nodes(1000)).line.empty());  // stalemate
+}
+
+static void draws() {
+  Player player;
+  // A rook down, White has a check for ever and takes it.
+  const Result r = player.analyse(game("6k1/6p1/8/7Q/8/8/qr3PPP/6K1 w - - 0 1"), nodes(200000));
+  CHECK(r.score == 0);
+  // King and bishop cannot win.
+  CHECK(player.analyse(game("8/8/4k3/8/8/3BK3/8/8 w - - 0 1"), nodes(20000)).score == 0);
+  // The fifty-move rule is one move away and nothing can be taken.
+  CHECK(player.analyse(game("8/8/4k3/8/8/3RK3/8/8 w - - 99 80"), nodes(20000)).score == 0);
+}
+
+// The line it answers with can be played.
+static void lines() {
+  Player player;
+  const Game g = game(Position::START);
+  const Result r = player.analyse(g, nodes(60000));
+  CHECK(r.line.size() > 3);
+  Position p = g.position;
+  for (Move m : r.line) {
+    CHECK(p.isPseudoLegal(m) && p.isLegal(m));
+    p = p.after(m);
+  }
+}
+
+static void levels() {
+  Player player, other;
+  const Game g = game("r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9");
+  MoveList legal;
+  g.position.generateLegal(legal);
+  for (int level = MIN_LEVEL; level <= 2500; level += 100) {
+    const Choice a = player.choose(g, styleOf(level), 42, INT64_MAX);
+    CHECK(std::find(legal.begin(), legal.end(), a.move) != legal.end());
+    // Same question, same answer, whatever the engine did before.
+    other.choose(g, styleOf(level), 7, INT64_MAX);
+    CHECK(other.choose(g, styleOf(level), 42, INT64_MAX).move == a.move);
+  }
+  for (int level = MIN_LEVEL; level < MAX_LEVEL; level += 50) {
+    const Style a = styleOf(level), b = styleOf(level + 50);
+    CHECK(a.careless >= b.careless && a.blur >= b.blur && a.nodes <= b.nodes);
+    CHECK(a.careless > b.careless || a.blur > b.blur || a.nodes < b.nodes);  // never two the same
+  }
+  // Stalemate and mate: nothing to play. One legal move: that one.
+  CHECK(!player.choose(game("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), styleOf(1000), 1, 1000).move);
+  CHECK(!player.choose(game("7k/8/8/8/8/8/r7/1r5K w - - 0 1"), styleOf(100), 1, 1000).move);
+  CHECK(player.choose(game("7k/8/8/8/8/8/r7/7K w - - 0 1"), styleOf(100), 1, 1000).move.uci() == "h1g1");
+}
+
+// A queen and a rook up, with a move that brings the same board back: however
+// weak he is, the careless look does not go round in circles.
+static void noDrawWhenWinning() {
+  const Game g = *Game::from("4R3/8/Pk6/6p1/8/3K2pQ/4P3/8 w - - 0 40",
+                             {"e8a8", "g3g2", "h3g2", "b6b5", "g2e4", "g5g4", "e4b7", "b5c5", "b7e4", "c5b5", "e4b7", "b5c5"});
+  Player player;
+  Style careless = styleOf(700);
+  careless.careless = 1;
+  int circles = 0;
+  for (uint64_t seed = 0; seed < 300; seed++) circles += player.choose(g, careless, seed, 1000).move.uci() == "b7e4";
+  CHECK(!circles);
+}
+
+// Every line of an analysis: different moves, best first.
+static void severalLines() {
+  Player player;
+  for (const char* fen : {Position::START, "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9", "6k1/5ppp/8/8/8/8/5PPP/3RR1K1 w - - 0 1", "7k/8/8/8/8/8/r7/7K w - - 0 1"}) {
+    for (uint64_t budget : {1000, 30000}) {
+      const Game g = game(fen);
+      player.engine().clear();
+      Limits l = nodes(budget);
+      l.lines = 3;
+      const Result r = player.analyse(g, l);
+      MoveList legal;
+      g.position.generateLegal(legal);
+      CHECK(int(r.others.size()) == std::min(legal.size, 3) - 1);
+      int above = r.score;
+      if (!r.others.empty()) CHECK(r.others[0].score <= above);
+      for (size_t i = 0; i < r.others.size(); i++) {
+        CHECK(!r.others[i].moves.empty() && r.others[i].moves[0] != r.best());
+        CHECK(g.position.isLegal(r.others[i].moves[0]));
+        if (i) CHECK(r.others[i].moves[0] != r.others[i - 1].moves[0] && r.others[i].score <= above);
+        above = r.others[i].score;
+      }
+    }
+  }
+}
+
+static void units() {
+  const Position full = game(Position::START).position, few = game("4k3/pp3ppp/8/8/8/8/PP3PPP/4K3 w - - 0 1").position;
+  CHECK(centipawns(110, full) == 100 && centipawns(-110, full) == -100 && centipawns(202, few) == 100);
+}
+
+static void budgets() {
+  Player player;
+  Limits l;
+  l.hardMs = 120;
+  const auto started = std::chrono::steady_clock::now();
+  player.analyse(game(Position::START), l);
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+  CHECK(ms >= 100 && ms < 400);
+
+  std::thread stopper([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    player.engine().stop();
+  });
+  const Result r = player.analyse(game(Position::START), {});
+  stopper.join();
+  CHECK(r.best());
+  // Stopped before it starts, it still has an answer.
+  CHECK(player.analyse(game(Position::START), {}).best());
+  player.engine().resume();
+
+  CHECK(player.analyse(game(Position::START), nodes(5000)).best());
+
+  CHECK(!Game::from(Position::START, {"e2e5"}));
+  CHECK(!Game::from("nonsense", {}));
+}
+
+// The output layer adds up in 32 bits: with this network it can never overflow,
+// however the first layer lights up.
+static void cannotOverflow() {
+  for (const auto& weights : network->output) {
+    int64_t most = 0, least = 0;
+    for (int16_t w : weights) (w > 0 ? most : least) += int64_t(w) * Network::QA * Network::QA;
+    CHECK(most <= INT32_MAX && least >= INT32_MIN);
+    for (int16_t w : weights) CHECK(std::abs(int(w)) * Network::QA <= INT16_MAX);
+  }
+  for (int i = 0; i < HIDDEN; i++) {
+    int64_t reach = std::abs(network->bias[i]);
+    int biggest = 0;
+    for (const auto& row : network->features) biggest = std::max(biggest, std::abs(int(row[i])));
+    CHECK(reach + 32 * int64_t(biggest) <= INT16_MAX);
+  }
+}
+
+// Whatever text comes in, it is refused or played: no crash, no illegal move.
+static void anyInput() {
+  std::mt19937 random(11);
+  const std::string letters = "pnbrqkPNBRQK12345678/ wb-KQkqae36";
+  Player player;
+  int taken = 0;
+  for (int round = 0; round < 60000; round++) {
+    std::string fen = Position::START;
+    if (random() % 4 == 0) {
+      fen.clear();
+      for (unsigned i = random() % 90; i; i--) fen += char(random());
+    } else {
+      for (unsigned i = 1 + random() % 12; i; i--) {
+        const size_t at = random() % fen.size();
+        if (random() % 5 == 0) fen.erase(at, 1);
+        else if (random() % 5 == 0) fen.insert(at, 1, letters[random() % letters.size()]);
+        else fen[at] = letters[random() % letters.size()];
+        if (fen.empty()) break;
+      }
+    }
+    const auto g = Game::from(fen, {});
+    if (!g) continue;
+    taken++;
+    MoveList legal;
+    g->position.generateLegal(legal);
+    Style style = styleOf(100 + int(random() % 3000));
+    style.nodes = std::min<uint64_t>(style.nodes, 1500);
+    const Move m = player.choose(*g, style, random(), INT64_MAX).move;
+    CHECK(legal.size ? std::find(legal.begin(), legal.end(), m) != legal.end() : !m);
+  }
+  CHECK(taken > 200);
+  // Fifteen queens: more moves than any game can have.
+  CHECK(!Game::from("QQQQQQQQ/QQQQQQQ1/8/8/8/8/7k/K7 w - - 0 1", {}));
+}
+
+int main() {
+  attacks::init();
+  runningSums();
+  symmetry();
+  mates();
+  draws();
+  lines();
+  levels();
+  units();
+  severalLines();
+  noDrawWhenWinning();
+  budgets();
+  cannotOverflow();
+  anyInput();
+  std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
+  return failures ? 1 : 0;
+}

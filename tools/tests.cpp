@@ -1,0 +1,100 @@
+// The rules, checked against published node counts and by playing games out.
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+
+#include "../cpp/core/position.h"
+
+using namespace fry;
+
+static int failures = 0;
+#define CHECK(what) \
+  do { \
+    if (!(what)) { \
+      std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #what); \
+      failures++; \
+    } \
+  } while (0)
+
+static uint64_t perft(const Position& p, int depth) {
+  MoveList list;
+  p.generateLegal(list);
+  if (depth == 1) return list.size;
+  uint64_t n = 0;
+  for (Move m : list) n += perft(p.after(m), depth - 1);
+  return n;
+}
+
+static void perfts() {
+  const struct { const char* fen; int depth; uint64_t nodes; } cases[] = {
+      {Position::START, 5, 4865609},
+      {"r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1", 4, 4085603},
+      {"8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", 6, 11030083},
+      {"r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", 5, 15833292},
+      {"rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8", 4, 2103487},
+      {"r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10", 4, 3894594},
+  };
+  for (const auto& c : cases) {
+    Position p;
+    CHECK(p.setFen(c.fen));
+    const uint64_t n = perft(p, c.depth);
+    if (n != c.nodes) std::printf("perft %s: %llu, expected %llu\n", c.fen, (unsigned long long)n, (unsigned long long)c.nodes);
+    CHECK(n == c.nodes);
+  }
+}
+
+// Every incremental field equals the one rebuilt from the FEN; every move gives check exactly when it says so.
+static void randomGames() {
+  std::mt19937 random(7);
+  for (int game = 0; game < 400; game++) {
+    Position p;
+    p.setFen(Position::START);
+    for (int ply = 0; ply < 160; ply++) {
+      MoveList list;
+      p.generateLegal(list);
+      if (!list.size) break;
+      for (Move m : list) CHECK(p.isPseudoLegal(m));
+      const Move other{uint16_t(random())};
+      if (p.isPseudoLegal(other) && p.isLegal(other)) CHECK(p.parse(other.uci()) == other);
+      const Move m = list[random() % list.size];
+      p = p.after(m);
+      Position q;
+      CHECK(q.setFen(p.fen()));
+      CHECK(q.key == p.key && q.pawnKey == p.pawnKey && q.pieceKeys[0] == p.pieceKeys[0] && q.pieceKeys[1] == p.pieceKeys[1]);
+      CHECK(q.checkers == p.checkers && q.pinned == p.pinned && q.enPassant == p.enPassant);
+    }
+  }
+}
+
+static void exchanges() {
+  const struct { const char* fen; const char* move; int value; } cases[] = {
+      {"1k1r4/1pp4p/p7/4p3/8/P5P1/1PP4P/2K1R3 w - - 0 1", "e1e5", 100},
+      {"1k1r3q/1ppn3p/p4b2/4p3/8/P2N2P1/1PP1R1BP/2K1Q3 w - - 0 1", "d3e5", -220},
+      {"4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5", 100},
+      {"4k3/8/4p3/3p4/4Q3/8/8/4K3 w - - 0 1", "e4d5", -850},
+  };
+  for (const auto& c : cases) {
+    Position p;
+    p.setFen(c.fen);
+    const Move m = p.parse(c.move);
+    CHECK(m);
+    CHECK(p.exchangeAtLeast(m, c.value));
+    CHECK(!p.exchangeAtLeast(m, c.value + 1));
+  }
+}
+
+static void badPositions() {
+  Position p;
+  for (const char* fen : {"", "x", "8/8/8/8/8/8/8/8 w - - 0 1", "4k3/8/8/8/8/8/8/4K2 w - - 0 1", "4k3/4R3/8/8/8/8/8/4K3 w - - 0 1", "P3k3/8/8/8/8/8/8/4K3 w - - 0 1", "4k3/8/8/8/8/8/8/4K3 x - - 0 1", "4k3/9/8/8/8/8/8/4K3 w - - 0 1"})
+    CHECK(!p.setFen(fen));
+}
+
+int main() {
+  attacks::init();
+  perfts();
+  randomGames();
+  exchanges();
+  badPositions();
+  std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
+  return failures ? 1 : 0;
+}

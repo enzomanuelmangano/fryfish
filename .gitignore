@@ -1,0 +1,9 @@
+node_modules/
+build/
+build-*/
+.cxx/
+*.net
+*.bin
+__pycache__/
+.DS_Store
+lib/
