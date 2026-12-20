@@ -106,7 +106,9 @@ jobs:
           set -o pipefail
           xcodebuild -workspace ios/Fryfish.xcworkspace -scheme Fryfish -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | grep -vE 'warning:|note:' | tail -60
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E 'error:|failed' build.log; tail -60 build.log; exit 1; }
+          tail -3 build.log
+          ls -d build/Build/Products/*/Fryfish.app || { ls build/Build/Products/*; grep -vE 'warning:|note:' build.log | tail -80; exit 1; }
       - name: Run
         working-directory: example
         run: |
