@@ -5,12 +5,13 @@ A chess engine in C++ (`packages/fryfish`) and its Nitro module (`packages/react
 ## What it is
 
 - `fryfish/cpp` is plain C++20 and knows nothing of Nitro, so the same files build on a computer for tests and calibration. `HybridFryfish` adds a queue, a thread and promises.
-- `cpp/position` rules, `cpp/search` principal variation search, `cpp/network` the evaluation (768 inputs, kings mirrored → 256×2 → 8 outputs by material, int16, NEON on arm, plain loops elsewhere), `cpp/player` a level.
-- **The network is trained only on the engine's own games.** Never on another engine's games or scores, and no other engine ships. Stockfish is used on a computer, as a yardstick with a rating (`UCI_Elo`), and that is all.
+- `cpp/position` rules, `cpp/search` principal variation search, `cpp/network` the evaluation (768 inputs, kings mirrored → 512×2 → 8 outputs by material, int16, NEON on arm, plain loops elsewhere), `cpp/player` a level.
+- **Stockfish is the teacher and the yardstick, never an ingredient.** The network learnt from scores Stockfish gave to positions of real games: the ones Lichess publishes (CC0), and 32 million of our own asking. None of its code or network is here, and it runs only on a computer.
 
 ## Light: keep it so
 
-- About 480 KB installed on arm64, 400 of them the network. **Do not widen the network** for points nobody can feel: every player under 3100 is served by search already.
+- About 0.5 MB installed on arm64, 345 KB of them the network. Its 804 KB travel packed (`tools/embed.py`, `Unpacker`): the first engine opens them in 2.5 ms on a Mac, all engines share them, and they leave the memory with the last one.
+- **A bigger network was tried and is not worth it**: see the end of this page.
 - Nothing at launch: no static initialiser. The object takes a few ms on the first question, on its own thread; the memory (20 MB, about 4 touched below level 2000) comes then too and goes with `release()`. The hash table comes from `mmap`: `free` kept its 16 MB for the next caller and the app stayed as heavy (20 MB before and after; 4 with `mmap`).
 - The magic numbers of `attacks.cpp` are constants. Searching for them at start cost 189 ms.
 - The hash table is cleared only as far as the question can fill it (`Engine::clear(nodes)`). Clearing 16 MB for a level 400 move touched all of it.
@@ -28,9 +29,19 @@ A chess engine in C++ (`packages/fryfish`) and its Nitro module (`packages/react
 
 ## Scores
 
-- `score` is in centipawns as chess players read them: +100 wins half of the games, the definition Stockfish uses. `centipawns` (`cpp/search.cpp`) turns the search's own unit into it, by men on the board, from our own games (`unit.py`). Nobody scales it again outside the engine.
-- One fixed factor would be wrong: against Stockfish on 2,100 positions the raw score ran 0.9 times with 26+ men, 1.3 with 18–26, 1.4 with 10–18. Far from level (over +5) ours stays higher; both say the same thing there.
-- Same side ahead in all but 0.5% of 800 positions, 150,000 nodes each.
+- `score` is in centipawns as chess players read them: +100 wins half of the games, the definition Stockfish uses. The network learnt it that way, so nothing scales it, inside or outside the engine.
+- The teacher's quick look (2,000 positions) is shy about real advantages, above all with few pieces: its 256 is 433 after a million. `tools/deepen.cpp` puts the labels on the deep scale before training. Without it the bar was late between +100 and +500.
+
+Against Stockfish with 4 million positions a question, three lines each. "Quick" is Stockfish itself with 600,000: nobody can be asked for more.
+
+| | Fryfish, 3 M | Quick Stockfish |
+| --- | --- | --- |
+| Advice that throws away over 10% of winning chance, 2,538 positions | 2 | 2 |
+| Over 5% | 15 | 10 |
+| Bar within 10 points, 1,113 positions of ordinary games | 98.7% | 100% |
+| Bar, average distance | 2.2 points | 1.0 |
+
+More positions make the advice better and leave the bar where it is.
 
 ## Solid
 
@@ -41,9 +52,12 @@ A chess engine in C++ (`packages/fryfish`) and its Nitro module (`packages/react
 
 ## Training: what happened
 
-| Network | Positions | Against the hand-written evaluation, 10K nodes |
+| Network | Taught by | Strength, equal positions |
 | --- | --- | --- |
-| first | 3 M | about level |
-| shipped | 27.3 M | +313 ± 51 |
+| first, 256 wide | 27 M positions of its own games | +313 ± 51 over the hand-written evaluation |
+| shipped, 512 wide | 88 M published scores, then 32 M of one teacher, `deepen`ed | +163 ± 29 over the first |
 
-Too few positions are learnt by heart (training loss falls, `held-out` does not). More came from more positions, not from a bigger network.
+- The published scores come from many versions of Stockfish whose centipawns differ: `rescale` puts them on one scale first.
+- Four or two sets of weights by where the king stands (2 to 4 times the size): less error on held-out positions (0.0045 against 0.0049), no better in games (-14 ± 12) nor on the bar. Not worth it.
+- From 12 to 32 million taught positions: +18 ± 12 and the same bar. More of them will not help this size.
+- Search margins follow the unit of the network. After a new one, try them again: the last round gave +28 ± 10.

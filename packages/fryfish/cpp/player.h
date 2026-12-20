@@ -43,7 +43,7 @@ struct Choice {
 
 class Player {
  public:
-  explicit Player(size_t megabytes = 16) : engine_(megabytes), glance_(new Accumulators) {}
+  explicit Player(size_t megabytes = 16) : engine_(megabytes), glance_(new Accumulators(openNetwork())) {}
 
   // The same game, style and seed give the same move
   // (unless it is so slow that `hardMs` cuts it short).

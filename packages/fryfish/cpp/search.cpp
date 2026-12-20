@@ -69,16 +69,6 @@ int blurred(int score, Key key, int blur, uint64_t seed) {
   return score + blur * luck / 148 * 400 / (400 + std::abs(score));
 }
 
-int centipawns(int score, const Position& p) {
-  // What wins half of the games with 14, 18, 22, 26 and 30 men on the board.
-  // With fewer, most advantages are won or drawn for good: no unit fits them.
-  constexpr int WINS_HALF[] = {202, 166, 142, 123, 110};
-  const int at = std::clamp(popcount(p.occupied()), 14, 30) - 14;
-  const int below = at / 4, above = std::min(below + 1, 4);
-  const int unit = WINS_HALF[below] + (WINS_HALF[above] - WINS_HALF[below]) * (at % 4) / 4;
-  return score * 100 / unit;
-}
-
 // ---------------------------------------------------------------------------
 // Transposition table
 
@@ -136,7 +126,7 @@ void TranspositionTable::store(Entry* e, Key key, Move m, int score, int eval, i
 
 class Worker {
  public:
-  Worker(Engine& engine) : engine_(engine), table_(engine.table_) { clear(); }
+  Worker(Engine& engine) : engine_(engine), table_(engine.table_), accumulators_(openNetwork()) { clear(); }
 
   void clear() {
     std::memset(static_cast<void*>(&learned_), 0, sizeof learned_);
@@ -390,7 +380,7 @@ void Worker::searchOthers(int depth) {
 
 int Worker::aspirate(int depth, int guess) {
   if (depth < 4 || isMate(guess)) return search<PV>(0, depth, -INFINITE_SCORE, INFINITE_SCORE, false);
-  int window = 14, reduced = 0;
+  int window = 11, reduced = 0;
   int alpha = std::max(guess - window, -INFINITE_SCORE), beta = std::min(guess + window, INFINITE_SCORE);
   while (true) {
     const int score = search<PV>(0, std::max(depth - reduced, 1), alpha, beta, false);
@@ -471,7 +461,7 @@ void Worker::learnQuiet(int ply, const Position& p, Move m, int bonus) {
 int Worker::evaluate(const Position& p, int raw) const {
   const int correction = learned_.pawns[p.side][p.pawnKey % CORRECTION_SIZE] + learned_.pieces[p.side][WHITE][p.pieceKeys[WHITE] % CORRECTION_SIZE] +
                          learned_.pieces[p.side][BLACK][p.pieceKeys[BLACK] % CORRECTION_SIZE];
-  const int value = raw * (220 - p.halfmoves) / 220 + correction / 16;
+  const int value = raw * (220 - p.halfmoves) / 220 + correction / 22;
   return std::clamp(blurred(value, p.key, limits_.blur, limits_.seed), -MATE_BOUND + 1, MATE_BOUND - 1);
 }
 
@@ -543,15 +533,15 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
   if (!isPv && !inCheck && !excluded) {
     // So far ahead that a quiet move will do. Not for the first reply: there it
     // would hide a quiet mate for many depths.
-    if (depth <= 8 && ply > 1 && !isMate(better) && !isMate(beta) && better - 75 * (depth - improving) >= beta) return (better + beta) / 2;
+    if (depth <= 8 && ply > 1 && !isMate(better) && !isMate(beta) && better - 60 * (depth - improving) >= beta) return (better + beta) / 2;
     // So far behind that only captures can help.
-    if (depth <= 3 && better + 220 + 230 * depth < alpha) {
+    if (depth <= 3 && better + 176 + 184 * depth < alpha) {
       const int score = quiesce<NON_PV>(ply, alpha, alpha + 1);
       if (score <= alpha || stopped_) return score;
     }
     // Let them move twice: if that still does not hurt, this node is won.
-    if (depth >= 3 && better >= beta && eval >= beta - 18 * depth + 120 && p.hasPieces(p.side) && frames_[ply - 1].move && !isMate(beta) && ply >= nullMoveFrom_) {
-      const int r = 4 + depth / 4 + std::min((better - beta) / 200, 3);
+    if (depth >= 3 && better >= beta && eval >= beta - 14 * depth + 96 && p.hasPieces(p.side) && frames_[ply - 1].move && !isMate(beta) && ply >= nullMoveFrom_) {
+      const int r = 5 + depth / 4 + std::min((better - beta) / 160, 3);
       enter(ply, p.afterNull(), Move{}, true);
       int score = -search<NON_PV>(ply + 1, depth - r, -beta, -beta + 1, !cutNode);
       leave();
@@ -568,7 +558,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
       }
     }
     // A capture that wins by far at a lower depth wins here too.
-    const int probBeta = beta + 190 - 50 * improving;
+    const int probBeta = beta + 152 - 40 * improving;
     if (depth >= 5 && !isMate(beta) && !(hit && known.depth >= depth - 3 && tableScore < probBeta)) {
       Picker picker(*this, ply, tableMove.isNoisy() ? tableMove : Move{}, true);
       while (const Move m = picker.next()) {
@@ -612,12 +602,12 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
       const int reduced = std::max(depth - REDUCTIONS.quiet[std::min(depth, 63)][std::min(count, 63)] + history / 12000, 0);
       if (!noisy) {
         if (count >= (4 + depth * depth) / (2 - improving)) picker.skipQuiets();
-        if (!inCheck && reduced <= 8 && eval + 110 + 95 * reduced <= alpha && !isMate(alpha)) {
+        if (!inCheck && reduced <= 8 && eval + 88 + 76 * reduced <= alpha && !isMate(alpha)) {
           picker.skipQuiets();
           continue;
         }
         if (depth <= 4 && history < -4200 * depth) continue;
-        if (reduced <= 9 && !p.exchangeAtLeast(m, -26 * reduced * reduced)) continue;
+        if (reduced <= 9 && !p.exchangeAtLeast(m, -20 * reduced * reduced)) continue;
       } else if (depth <= 8 && picker.onLosingCaptures() && !p.exchangeAtLeast(m, -95 * depth)) {
         continue;
       }
@@ -625,13 +615,13 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
 
     // ---- Is this the only good move? Then look further.
     int extension = 0;
-    if (!isRoot && depth >= 7 && m == tableMove && !excluded && known.depth >= depth - 3 && known.bound() != TranspositionTable::UPPER && !isMate(tableScore) && ply < 2 * result.depth + 16) {
-      const int singleBeta = tableScore - depth * (wasPv && !isPv ? 3 : 2);
+    if (!isRoot && depth >= 5 && m == tableMove && !excluded && known.depth >= depth - 3 && known.bound() != TranspositionTable::UPPER && !isMate(tableScore) && ply < 2 * result.depth + 16) {
+      const int singleBeta = tableScore - depth * (wasPv && !isPv ? 12 : 8) / 5;
       f.excluded = m;
       const int score = search<NON_PV>(ply, (depth - 1) / 2, singleBeta - 1, singleBeta, cutNode);
       f.excluded = Move{};
       if (stopped_) return 0;
-      if (score < singleBeta) extension = !isPv && score < singleBeta - 18 ? 2 : 1;
+      if (score < singleBeta) extension = !isPv && score < singleBeta - 14 ? 2 : 1;
       else if (singleBeta >= beta) return singleBeta;  // several moves are too good
       else if (tableScore >= beta) extension = -2;
       else if (cutNode) extension = -1;
@@ -648,17 +638,17 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
       // ---- Late moves are probably worse: check that cheaply first
       int r = (noisy ? REDUCTIONS.noisy : REDUCTIONS.quiet)[std::min(depth, 63)][std::min(count, 63)];
       r += !isPv;
-      r += cutNode * 2;
+      r += cutNode;
       r += !improving;
       r -= wasPv * (1 + isPv);
       r -= next.inCheck();
       r -= m == f.killer;
       r += tableMove.isNoisy() && !noisy;
-      r -= history / (noisy ? 7000 : 9500);
+      r -= history / (noisy ? 7000 : 8000);
       const int lower = std::clamp(newDepth - r, 1, std::max(newDepth, 1));
       score = -search<NON_PV>(ply + 1, lower, -alpha - 1, -alpha, true);
       if (score > alpha && lower < newDepth) {
-        const int deeper = newDepth + (score > best + 45 + 2 * newDepth) - (score < best + 8);
+        const int deeper = newDepth + (score > best + 36 + 8 * newDepth / 5) - (score < best + 6);
         if (deeper > lower) score = -search<NON_PV>(ply + 1, deeper, -alpha - 1, -alpha, !cutNode);
         if (!noisy) learnQuiet(ply, p, m, score <= alpha ? -120 * newDepth : score >= beta ? 120 * newDepth : 0);
       }
@@ -752,7 +742,7 @@ int Worker::quiesce(int ply, int alpha, int beta) {
       return best;
     }
     alpha = std::max(alpha, best);
-    futility = best + 170;
+    futility = best + 136;
   }
 
   frames_[ply + 1].killer = Move{};

@@ -31,5 +31,4 @@ bun run typecheck
 
 ## Where it stands
 
-- The levels are being measured: `levels.h` is provisional.
-- The analysis is being brought close to Stockfish's. Stockfish is only ever run on a computer, as a yardstick: none of its code or network is here.
+- Analysis gives the same advice as a quick Stockfish in almost every position: the numbers are in `docs/engine.md`. Stockfish taught the network and is the yardstick; none of its code or network is here.

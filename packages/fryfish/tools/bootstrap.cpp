@@ -7,7 +7,8 @@
 
 namespace fry {
 
-const Network* network = nullptr;
+std::shared_ptr<const Network> openNetwork() { return nullptr; }
+void useNetwork(std::shared_ptr<const Network>) {}
 
 namespace {
 

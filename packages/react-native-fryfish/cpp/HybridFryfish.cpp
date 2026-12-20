@@ -13,7 +13,7 @@ namespace {
 // wait someone playing 3100 accepts. A healthy phone never gets here.
 constexpr int64_t MAX_MOVE_MS = 4000;
 // What an analysis does when the caller sets no limit.
-constexpr double ANALYSIS_NODES = 1'500'000;
+constexpr double ANALYSIS_NODES = 3'000'000;
 constexpr double MAX_ANALYSIS_MS = 60'000;
 constexpr double MAX_LINES = 10;
 constexpr size_t ENGINE_BYTES = 20 * 1024 * 1024;
@@ -53,7 +53,7 @@ std::shared_ptr<Promise<std::optional<ChosenMove>>> HybridFryfish::chooseMove(co
       const fry::Style style = fry::styleOf(int(clamped(level, fry::MIN_LEVEL, fry::MAX_LEVEL)));
       const fry::Choice c = player().choose(game, style, uint64_t(clamped(seed, 0, 9007199254740991.0)), MAX_MOVE_MS);
       if (!c.move) return promise->resolve(std::nullopt);
-      promise->resolve(ChosenMove(c.move.uci(), fry::centipawns(c.score, game.position), mateOf(c.score), c.depth, double(c.nodes), double(c.ms)));
+      promise->resolve(ChosenMove(c.move.uci(), c.score, mateOf(c.score), c.depth, double(c.nodes), double(c.ms)));
     } catch (...) {
       promise->reject(std::current_exception());
     }
@@ -83,7 +83,7 @@ std::shared_ptr<Promise<Analysis>> HybridFryfish::analyze(const std::string& fen
       const auto add = [&](const std::vector<fry::Move>& line, int score) {
         std::vector<std::string> uci;
         for (fry::Move m : line) uci.push_back(m.uci());
-        lines.emplace_back(std::move(uci), fry::centipawns(score, game.position), mateOf(score));
+        lines.emplace_back(std::move(uci), score, mateOf(score));
       };
       if (!r.line.empty()) add(r.line, r.score);
       for (const fry::Line& line : r.others) add(line.moves, line.score);

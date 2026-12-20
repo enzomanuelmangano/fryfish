@@ -1,16 +1,18 @@
-// The evaluation: a small neural network trained on the engine's own games.
+// The evaluation: a small neural network (docs/tools.md says who taught it).
 //
 // 768 inputs per point of view (piece, colour, square; the board mirrored so
 // the king stands on the a–d side) → HIDDEN → squared clipped ReLU → one output
 // chosen by how many pieces are left. The first layer is kept as a running sum
 // that each move only touches in two to four rows.
 #pragma once
+#include <memory>
+
 #include "position.h"
 
 namespace fry {
 
 #ifndef FRYFISH_HIDDEN
-#define FRYFISH_HIDDEN 256
+#define FRYFISH_HIDDEN 512
 #endif
 constexpr int HIDDEN = FRYFISH_HIDDEN;
 constexpr int OUTPUT_BUCKETS = 8;
@@ -27,8 +29,11 @@ struct Network {
   int16_t outputBias[OUTPUT_BUCKETS];
 };
 
-// The network in use: the one compiled in, unless a tool loads another.
-extern const Network* network;
+// The network compiled in, unless a tool chose another. It travels packed, less
+// than half its size: the first engine unpacks it, in a few milliseconds, the
+// others share it, and it leaves the memory with the last of them.
+std::shared_ptr<const Network> openNetwork();
+void useNetwork(std::shared_ptr<const Network> other);
 
 // The pieces a move took off and put on the board.
 struct Change {
@@ -42,8 +47,12 @@ struct Change {
   static Change of(const Position& before, Move m);
 };
 
+// Written by tools/embed.py, read by `openNetwork`.
+extern const uint32_t PACKED_NETWORK[];
+
 class Accumulators {
  public:
+  explicit Accumulators(std::shared_ptr<const Network> network) : network_(std::move(network)) {}
   void reset(const Position& root);
   void push(const Position& before, const Position& after, Move m);
   void pushNull();
@@ -69,6 +78,7 @@ class Accumulators {
   void update(const Position& p, Color view);
   void refresh(const Position& p, Color view);
 
+  std::shared_ptr<const Network> network_;
   Entry entries_[MAX_PLY + 8];
   Cached cache_[2][2];
   int top_ = 0;

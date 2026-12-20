@@ -35,7 +35,7 @@ static Limits nodes(uint64_t n) {
 
 // The running sums equal sums made from scratch, after any moves and take-backs.
 static void runningSums() {
-  auto running = std::make_unique<Accumulators>(), fresh = std::make_unique<Accumulators>();
+  auto running = std::make_unique<Accumulators>(openNetwork()), fresh = std::make_unique<Accumulators>(openNetwork());
   std::mt19937 random(3);
   for (int round = 0; round < 300; round++) {
     std::vector<Position> line(1);
@@ -63,7 +63,7 @@ static void runningSums() {
 
 // The board turned round and the colours swapped is the same position.
 static void symmetry() {
-  auto a = std::make_unique<Accumulators>();
+  auto a = std::make_unique<Accumulators>(openNetwork());
   Position p, q;
   p.setFen("r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9");
   q.setFen("r3kb1r/pppq2pp/2n1bp2/3np3/8/2NP1NP1/PP2PPBP/R1BQ1RK1 b kq - 3 9");
@@ -174,9 +174,25 @@ static void severalLines() {
   }
 }
 
+// +100 wins half of the games, whatever is on the board: a pawn up in the opening
+// is about that, and nothing is nothing.
 static void units() {
-  const Position full = game(Position::START).position, few = game("4k3/pp3ppp/8/8/8/8/PP3PPP/4K3 w - - 0 1").position;
-  CHECK(centipawns(110, full) == 100 && centipawns(-110, full) == -100 && centipawns(202, few) == 100);
+  Player player;
+  const auto score = [&](const char* fen) { return player.analyse(game(fen), nodes(300000)).score; };
+  CHECK(std::abs(score(Position::START)) < 60);
+  const int pawn = score("rnbqkbnr/ppppp1pp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"), queen = score("rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+  CHECK(pawn > 60 && pawn < 220 && queen > 600);
+}
+
+// The packed network is shared, and leaves the memory with the last engine.
+static void sharedNetwork() {
+  std::weak_ptr<const Network> seen;
+  {
+    Player one, two;
+    seen = openNetwork();
+    CHECK(seen.lock() == openNetwork());
+  }
+  CHECK(seen.expired());
 }
 
 static void budgets() {
@@ -208,6 +224,7 @@ static void budgets() {
 // The output layer adds up in 32 bits: with this network it can never overflow,
 // however the first layer lights up.
 static void cannotOverflow() {
+  const auto network = openNetwork();
   for (const auto& weights : network->output) {
     int64_t most = 0, least = 0;
     for (int16_t w : weights) (w > 0 ? most : least) += int64_t(w) * Network::QA * Network::QA;
@@ -266,6 +283,7 @@ int main() {
   lines();
   levels();
   units();
+  sharedNetwork();
   severalLines();
   noDrawWhenWinning();
   budgets();

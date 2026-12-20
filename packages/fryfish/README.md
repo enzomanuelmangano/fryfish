@@ -23,7 +23,7 @@ const fry::Choice move = player.choose(*game, fry::styleOf(1200), 42, 4000);
 // The three best lines at full strength.
 fry::Limits limits;
 limits.lines = 3;
-limits.hardNodes = 1'500'000;
+limits.hardNodes = 3'000'000;
 const fry::Result analysis = player.analyse(*game, limits);
 ```
 

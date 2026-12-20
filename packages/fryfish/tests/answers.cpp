@@ -36,7 +36,7 @@ int main() {
     player.engine().clear(limits.hardNodes);
     const Result r = player.analyse(game, limits);
     std::printf("%s    { \"fen\": \"%s\", \"nodes\": 100000, \"lines\": [", comma, fen);
-    const auto print = [&](Move m, int score) { std::printf("{ \"uci\": \"%s\", \"score\": %d }", m.uci().c_str(), centipawns(score, game.position)); };
+    const auto print = [&](Move m, int score) { std::printf("{ \"uci\": \"%s\", \"score\": %d }", m.uci().c_str(), score); };
     print(r.best(), r.score);
     for (const Line& line : r.others) std::printf(", "), print(line.moves[0], line.score);
     std::printf("] }");

@@ -17,7 +17,7 @@ cd packages/fryfish/tools
 | `tests/engine.cpp` | network, search, levels, time limits, 60,000 damaged inputs |
 | `react-native-fryfish/tests` | the module's queue and thread, used from several threads at once |
 | `tests/answers.cpp` | fixed questions, compared with `answers.json` |
-| `tests/puzzles.cpp` | 1,500 Lichess puzzles (CC0), from 500 to 3000: at least 88% |
+| `tests/puzzles.cpp` | 1,500 Lichess puzzles (CC0), from 500 to 3000: at least 94% |
 | `example/` | the packed `react-native-fryfish` in a real app, asked the same questions as `answers.json` |
 
 On every push CI runs them on x86, arm, Mac and 32 bits, watches memory and threads, and runs the app on an iOS simulator and an Android emulator. On a pull request the new engine also plays the old one.
@@ -33,20 +33,24 @@ All 6 million puzzles of Lichess: the `all puzzles` workflow, by hand.
 ../build/ladder levels 400                            # check: every level against the one below
 ```
 
-`calibrate.py` writes `cpp/levels.h`. **Run it after any change to the network, the search or `player.cpp`**: those move every level. The yardstick is a UCI engine with `UCI_Elo`, used on this computer to say where 1400–3100 are; nothing of it reaches the app or the network.
+`calibrate.py` writes `cpp/levels.h`. `--log` reads the games an earlier run printed, so only the arithmetic is done again. **Run it after any change to the network, the search or `player.cpp`**: those move every level. The yardstick is a UCI engine with `UCI_Elo`, used on this computer to say where 1400–3100 are; nothing of it reaches the app or the network.
 
 ## The network
 
-Trained on the engine's own games only.
+Taught by a stronger engine, which runs on this computer only.
 
 ```sh
-../build/selfplay0 gen0.bin 27000000 10 2000          # games with the hand-written evaluation (bootstrap.cpp), about an hour
-../build/train net.net 16 24 0.3 10 gen0.bin          # epochs, positions per epoch (M), weight of the result, threads
-./embed.py net.net                               # writes cpp/network-weights.cpp
+zstdcat lichess_db_eval.jsonl.zst | ../build/convert all.bin 100 # published scores, quiet positions only
+../build/shuffle mixed.bin all.bin
+../build/label taught.bin mixed.bin 0 32e6 <teacher> 2000 10   # ask one teacher again: positions each, threads
+../build/rescale even.bin mixed.bin taught.bin                 # the published scores on the teacher's scale
+../build/deepen deep.bin taught.bin                            # the teacher's quick look on the scale of a deep one
+
+../build/train first.net 24 40 0 10 even.bin                   # epochs, positions per epoch (M), weight of the result, threads
+FROM=first.net RATE=6e-4 ../build/train net.net 11 33 0 11 deep.bin
+./embed.py net.net                                             # writes cpp/network-weights.cpp
 ```
 
-That is the network that ships. To go further, games played with it teach the next one: `FRYFISH_NETWORK=net.net ../build/selfplay gen1.bin 40000000 10 3000`, then `train` on both files.
+`held-out` in the log is the error on positions it never trains on: when only `loss` falls, it is learning by heart. `FRYFISH_NETWORK=net.net` makes any tool use a network file instead of the one compiled in, so a new one plays the old (`match.py`) before it is embedded. Then calibrate the levels again.
 
-Few positions make it learn them by heart: 3M gave a network weaker than the hand-written evaluation. Watch `held-out` in the log. `FRYFISH_NETWORK` makes any tool use a network file instead of the one compiled in, so a new one is played against the old before it is embedded.
-
-A new network also has its own unit: `unit.py` prints the numbers for `centipawns`. Then calibrate the levels again.
+Without a teacher: `selfplay0` plays games with the hand-written evaluation (`bootstrap.cpp`) and `train` learns from them, with 0.3 as the weight of the result.

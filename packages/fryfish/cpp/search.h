@@ -116,8 +116,7 @@ class Engine {
 constexpr bool isMate(int score) { return score >= MATE_BOUND || score <= -MATE_BOUND; }
 // Moves (not plies) to mate: positive when the side to move mates.
 constexpr int mateIn(int score) { return score > 0 ? (MATE_SCORE - score + 1) / 2 : -(MATE_SCORE + score) / 2; }
-// A search score as people read it: +100 wins half of the games. The search's
-// own unit means less as the pieces leave the board (tools/unit.py).
-int centipawns(int score, const Position& p);
+// Scores are in centipawns as people read them: the network learnt them so, +100
+// wins half of the games.
 
 }  // namespace fry

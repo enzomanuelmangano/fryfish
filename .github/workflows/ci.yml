@@ -64,7 +64,7 @@ jobs:
       - name: 1,500 puzzles
         if: ${{ !matrix.sanitize }}
         working-directory: packages/fryfish
-        run: build/puzzles tests/puzzles.csv 60000 88 2> missed.txt
+        run: build/puzzles tests/puzzles.csv 60000 94 2> missed.txt
 
   # Does a change make it weaker? The new engine plays the old one.
   strength:

@@ -17,7 +17,7 @@ export interface ChosenMove {
 export interface AnalysisLimits {
   /** How many of the best moves get a line, 1 to 10. Default 1. */
   lines?: number
-  /** Positions to look at. The same number gives the same answer on every phone. Default 1,500,000. */
+  /** Positions to look at. The same number gives the same answer on every phone. Default 3,000,000. */
   nodes?: number
   /** A ceiling in milliseconds, for slow phones. Default 4000. */
   ms?: number

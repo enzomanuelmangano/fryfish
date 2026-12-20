@@ -1,6 +1,7 @@
 #include "network.h"
 
 #include <cstring>
+#include <mutex>
 
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -65,7 +66,60 @@ int32_t activate(const int16_t* values, const int16_t* weights) {
 #endif
 }
 
+// Reads the numbers back. They come in groups: how many of a number's low bits
+// are written as they are (15: the whole group is zero), then each number as
+// the rest in unary and those bits. Signs are folded in: 0, -1, 1, -2, 2...
+class Unpacker {
+ public:
+  void read(int16_t* out, int count) {
+    const int low = int(bits(4));
+    for (int i = 0; i < count; i++) {
+      if (low == 15) {
+        out[i] = 0;
+        continue;
+      }
+      uint32_t high = 0;
+      while (!bits(1)) high++;
+      const uint32_t folded = high << low | bits(low);
+      out[i] = int16_t(folded & 1 ? -int(folded >> 1) - 1 : int(folded >> 1));
+    }
+  }
+
+ private:
+  uint32_t bits(int count) {
+    while (ready_ < count) window_ = window_ << 32 | *next_++, ready_ += 32;
+    ready_ -= count;
+    return uint32_t(window_ >> ready_) & ((1u << count) - 1);
+  }
+  const uint32_t* next_ = PACKED_NETWORK;
+  uint64_t window_ = 0;
+  int ready_ = 0;
+};
+
+std::mutex opening;
+std::shared_ptr<const Network> chosen;
+std::weak_ptr<const Network> opened;
+
 }  // namespace
+
+std::shared_ptr<const Network> openNetwork() {
+  std::lock_guard lock(opening);
+  if (chosen) return chosen;
+  if (auto shared = opened.lock()) return shared;
+  auto network = std::make_shared<Network>();
+  Unpacker packed;
+  for (auto& row : network->features) packed.read(row, HIDDEN);
+  packed.read(network->bias, HIDDEN);
+  for (auto& row : network->output) packed.read(row, 2 * HIDDEN);
+  packed.read(network->outputBias, OUTPUT_BUCKETS);
+  opened = network;
+  return network;
+}
+
+void useNetwork(std::shared_ptr<const Network> other) {
+  std::lock_guard lock(opening);
+  chosen = std::move(other);
+}
 
 Change Change::of(const Position& before, Move m) {
   Change c;
@@ -89,7 +143,7 @@ Change Change::of(const Position& before, Move m) {
 void Accumulators::reset(const Position& root) {
   for (auto& view : cache_)
     for (Cached& c : view) {
-      std::memcpy(c.values, network->bias, sizeof c.values);
+      std::memcpy(c.values, network_->bias, sizeof c.values);
       std::memset(c.pieces, 0, sizeof c.pieces);
     }
   top_ = 0;
@@ -119,8 +173,8 @@ void Accumulators::refresh(const Position& p, Color view) {
     const Bitboard now = p.pieces(colorOf(piece), typeOf(piece));
     Bitboard added = now & ~c.pieces[piece], removed = c.pieces[piece] & ~now;
     c.pieces[piece] = now;
-    while (added) addRow(c.values, network->features[featureIndex(piece, popLsb(added), view, mirrored)]);
-    while (removed) removeRow(c.values, network->features[featureIndex(piece, popLsb(removed), view, mirrored)]);
+    while (added) addRow(c.values, network_->features[featureIndex(piece, popLsb(added), view, mirrored)]);
+    while (removed) removeRow(c.values, network_->features[featureIndex(piece, popLsb(removed), view, mirrored)]);
   }
   Entry& e = entries_[top_];
   std::memcpy(e.values[view], c.values, sizeof c.values);
@@ -139,9 +193,9 @@ void Accumulators::update(const Position& p, Color view) {
     const int16_t* before = entries_[i - 1].values[view];
     const int16_t *added[2], *removed[2];
     for (int k = 0; k < e.change.addedCount; k++)
-      added[k] = network->features[featureIndex(e.change.added[k].piece, e.change.added[k].square, view, mirrored)];
+      added[k] = network_->features[featureIndex(e.change.added[k].piece, e.change.added[k].square, view, mirrored)];
     for (int k = 0; k < e.change.removedCount; k++)
-      removed[k] = network->features[featureIndex(e.change.removed[k].piece, e.change.removed[k].square, view, mirrored)];
+      removed[k] = network_->features[featureIndex(e.change.removed[k].piece, e.change.removed[k].square, view, mirrored)];
 
     if (e.change.addedCount == 0) std::memcpy(e.values[view], before, sizeof e.values[view]);
     else if (e.change.addedCount == 2) apply<2, 2>(e.values[view], before, added, removed);
@@ -156,9 +210,9 @@ int Accumulators::evaluate(const Position& p) {
   update(p, BLACK);
   const Entry& e = entries_[top_];
   const int bucket = (popcount(p.occupied()) - 2) / 4;
-  const int16_t* weights = network->output[bucket];
+  const int16_t* weights = network_->output[bucket];
   const int32_t sum = activate(e.values[p.side], weights) + activate(e.values[~p.side], weights + HIDDEN);
-  return int((sum / Network::QA + network->outputBias[bucket]) * int64_t(Network::SCALE) / (Network::QA * Network::QB));
+  return int((sum / Network::QA + network_->outputBias[bucket]) * int64_t(Network::SCALE) / (Network::QA * Network::QB));
 }
 
 }  // namespace fry
