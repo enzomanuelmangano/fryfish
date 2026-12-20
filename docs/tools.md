@@ -24,7 +24,11 @@ On every push CI runs them on x86, arm, Mac and 32 bits, watches memory and thre
 
 A change that is meant to move the answers: `build/answers > tests/answers.json`, and raise the share of puzzles in `ci.yml` if it went up.
 
-All 6 million puzzles of Lichess: the `all puzzles` workflow, by hand.
+All 6 million puzzles of Lichess: the `all puzzles` workflow, by hand. 0.1.0-beta.1, at 60,000 positions a move, solves 98.2% of 6,217,718:
+
+| Rating | 500 | 1000 | 1500 | 2000 | 2500 | 3000 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Solved | 99.9% | 99.7% | 98.9% | 95.0% | 83.1% | 56.2% |
 
 ## The levels
 
