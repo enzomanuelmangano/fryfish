@@ -1,13 +1,14 @@
 // The engine behind the UCI protocol, to play it against others on a computer.
 // Not part of the app.
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <optional>
 #include <random>
 #include <sstream>
-#include <thread>
 
 #include "../cpp/player.h"
+#include "../cpp/thread.h"
 #ifdef FRYFISH_NETWORK_FILE
 #include "load-network.h"
 #endif
@@ -49,14 +50,18 @@ int main(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "bench") return bench(engine), 0;
 
   Position position;
-  position.setFen(Position::START);
+  bool playable = position.setFen(Position::START);
   std::vector<Key> played;
   std::optional<Style> style;
   uint64_t seed = std::random_device{}();
   int lines = 1;
-  std::thread searching;
-  const auto finish = [&] {
-    if (searching.joinable()) searching.join();
+  // Not std::thread, whose stack is as small as the system likes: 128 KB with
+  // musl, and a deep endgame overflows it.
+  std::optional<Thread> searching;
+  const auto finish = [&] { searching.reset(); };
+  const auto start = [&](std::function<void()> search) {
+    searching.emplace(search);
+    if (!searching->running()) search();
   };
 
   std::string line;
@@ -93,9 +98,9 @@ int main(int argc, char** argv) {
       } else {
         while (in >> word && word != "moves") fen += word + " ";
       }
-      position.setFen(fen);
+      playable = position.setFen(fen);
       played.clear();
-      while (in >> word) {
+      while (playable && in >> word) {
         const Move m = position.parse(word);
         if (!m) break;
         played.push_back(position.key);
@@ -103,6 +108,10 @@ int main(int argc, char** argv) {
       }
     } else if (word == "go") {
       finish();
+      if (!playable) {
+        std::cout << "info string not a position of chess\nbestmove 0000" << std::endl;
+        continue;
+      }
       Limits limits;
       limits.lines = lines;
       int64_t time[2] = {-1, -1}, increment[2] = {0, 0};
@@ -124,13 +133,13 @@ int main(int argc, char** argv) {
       }
       engine.resume();
       if (style) {
-        searching = std::thread([&player, position, played, style, seed] {
+        start([&player, position, played, style, seed] {
           const Choice c = player.choose({position, played, (position.fullmove - 1) * 2 + position.side}, *style, seed, INT64_MAX);
           std::cout << "info depth " << c.depth << " score cp " << c.score << " nodes " << c.nodes << "\nbestmove " << c.move.uci() << std::endl;
         });
         continue;
       }
-      searching = std::thread([&engine, position, played, limits] {
+      start([&engine, position, played, limits] {
         const Result r = engine.search(position, played, limits);
         int rank = 0;
         const auto print = [&](const std::vector<Move>& line, int score) {

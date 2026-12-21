@@ -66,6 +66,19 @@ jobs:
         working-directory: packages/fryfish
         run: build/puzzles tests/puzzles.csv 60000 94 2> missed.txt
 
+  # musl gives a thread 128 KB of stack where others give megabytes.
+  alpine:
+    name: Engine (Alpine)
+    runs-on: ubuntu-latest
+    container: alpine:3.20
+    steps:
+      - run: apk add --no-cache bash build-base git
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - run: CXX=g++ tools/build.sh ../build
+        working-directory: packages/fryfish
+      - run: tools/test.sh build
+        working-directory: packages/fryfish
+
   # Does a change make it weaker? The new engine plays the old one.
   strength:
     name: Not weaker
