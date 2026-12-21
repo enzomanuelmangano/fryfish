@@ -274,6 +274,21 @@ static void anyInput() {
   CHECK(!Game::from("QQQQQQQQ/QQQQQQQ1/8/8/8/8/7k/K7 w - - 0 1", {}));
 }
 
+// One legal move: a player plays it at once, and an analysis still says what the
+// position is worth, which a shallow look can get the wrong way round.
+static void onlyMove() {
+  const Game forced = game("r4rk1/q4pR1/p7/1p1b4/P7/1P6/1B1P1PPP/2R3K1 b - - 0 1");
+  Player player;
+  const Result played = player.analyse(forced, nodes(200000));
+  CHECK(played.best().uci() == "g8h8" && played.nodes < 20000);
+  player.engine().clear();
+  Limits limits;
+  limits.hardNodes = 200000;
+  limits.lines = 3;
+  const Result read = player.analyse(forced, limits);
+  CHECK(read.best().uci() == "g8h8" && read.depth > 8 && read.score > 0);
+}
+
 int main() {
   attacks::init();
   runningSums();
@@ -289,6 +304,7 @@ int main() {
   budgets();
   cannotOverflow();
   anyInput();
+  onlyMove();
   std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
   return failures ? 1 : 0;
 }

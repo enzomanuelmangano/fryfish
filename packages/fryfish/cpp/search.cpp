@@ -343,7 +343,10 @@ void Worker::run() {
     const double patience = (1.75 - effort) * (1.2 - 0.05 * steady);
     if (double(nodes_) >= double(limits_.softNodes) * patience) break;
     if (limits_.softMs != INT64_MAX && double(elapsed()) >= double(limits_.softMs) * patience) break;
-    if (rootMoves_.size == 1 && depth >= 8) break;
+    // Nothing to choose: a player saves the time. Someone who asked what the
+    // position is worth still wants the answer.
+    const bool playing = limits_.softNodes != ~0ULL || limits_.softMs != INT64_MAX;
+    if (playing && rootMoves_.size == 1 && depth >= 8) break;
   }
   // Stopped before the first look was over.
   if (result.line.empty()) result.line = {rootMoves_[0]};
