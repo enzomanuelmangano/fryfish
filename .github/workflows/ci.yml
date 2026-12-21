@@ -117,17 +117,17 @@ jobs:
           xcodebuild -version
           bunx expo prebuild -p ios
           set -o pipefail
-          xcodebuild -workspace ios/Fryfish.xcworkspace -scheme Fryfish -configuration Release \
+          xcodebuild -workspace ios/FryfishExample.xcworkspace -scheme FryfishExample -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E 'error:|failed' build.log; tail -60 build.log; exit 1; }
           tail -3 build.log
-          ls -d build/Build/Products/*/Fryfish.app || { ls build/Build/Products/*; grep -vE 'warning:|note:' build.log | tail -80; exit 1; }
+          ls -d build/Build/Products/*/FryfishExample.app || { ls build/Build/Products/*; grep -vE 'warning:|note:' build.log | tail -80; exit 1; }
       - name: Run
         working-directory: example
         run: |
           phone=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const r=Object.keys(d).filter(k=>k.includes("iOS")&&d[k].some(x=>x.name.startsWith("iPhone"))).sort((a,b)=>a.localeCompare(b,"en",{numeric:true}));console.log(d[r.at(-1)].find(x=>x.name.startsWith("iPhone")).udid)')
           xcrun simctl bootstatus "$phone" -b
-          xcrun simctl install "$phone" build/Build/Products/Release-iphonesimulator/Fryfish.app
+          xcrun simctl install "$phone" build/Build/Products/Release-iphonesimulator/FryfishExample.app
           node listen.mjs & listener=$!
           sleep 2
           xcrun simctl launch "$phone" com.fryfish.example
