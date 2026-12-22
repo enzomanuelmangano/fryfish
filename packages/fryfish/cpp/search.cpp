@@ -932,8 +932,16 @@ Result Engine::search(const Position& root, const std::vector<Key>& played, cons
   Result result = std::move(worker_->result);
   if (!limits.explain || result.line.empty()) return result;
 
-  finish(result.line, result.score, root, played, rest, result);
-  for (Line& line : result.others) finish(line.moves, line.score, root, played, rest, result);
+  size_t waiting = 1 + result.others.size();
+  const auto complete = [&](std::vector<Move>& line, int score) {
+    Limits part = rest;
+    part.hardNodes = rest.hardNodes / waiting--;  // the same for each, and what is not needed goes to the next
+    const uint64_t before = result.nodes;
+    finish(line, score, root, played, part, result);
+    rest.hardNodes -= std::min(rest.hardNodes, result.nodes - before);
+  };
+  complete(result.line, result.score);
+  for (Line& line : result.others) complete(line.moves, line.score);
   return result;
 }
 
