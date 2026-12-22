@@ -49,6 +49,12 @@ One change at a time, against a build kept from before it: quality up at the sam
 - `setoption name Explain value false`: every position is spent, no answer ends early. `duel` plays so, to compare at equal positions.
 - `taskpolicy -b` in front of a command keeps it on the slow cores, as `background` does in the module.
 
+The same ruler for every version, in one table: how many positions the judge needs to be as strong, advice and bar at five limits, energy of an answer and of a whole game reviewed, puzzles by rating. About an hour and a half on five threads, and it goes on from where it was stopped.
+
+```sh
+./proof.py out <name> ../build/uci --judge <judge> --openings openings.txt --boards boards.txt
+```
+
 ## The numbers of the search
 
 `cpp/numbers.h` has them all: how much less a late move is searched, how far ahead is far enough, how fast it learns. They are never moved by hand, because they lean on each other:

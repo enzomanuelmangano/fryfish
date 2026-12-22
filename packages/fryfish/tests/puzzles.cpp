@@ -1,5 +1,6 @@
-// Solves puzzles in the format of the Lichess puzzle database, on every core.
-//   puzzles FILE NODES [LEAST]
+// Solves puzzles in the format of the Lichess puzzle database, on every core or on
+// as many THREADS.
+//   puzzles FILE NODES [LEAST] [THREADS]
 // Solved = every move of the solver; another move counts when it mates as fast
 // as the solution. Prints the missed ones to stderr, and fails when fewer than
 // LEAST percent are solved. Nodes, not time: the same result on every computer.
@@ -18,7 +19,7 @@
 using namespace fry;
 
 int main(int argc, char** argv) {
-  if (argc < 3) return std::puts("puzzles FILE NODES [LEAST]"), 1;
+  if (argc < 3) return std::puts("puzzles FILE NODES [LEAST] [THREADS]"), 1;
   std::ifstream file(argv[1]);
   Limits limits;
   limits.hardNodes = std::strtoull(argv[2], nullptr, 10);
@@ -27,7 +28,8 @@ int main(int argc, char** argv) {
   int solved = 0, all = 0, broken = 0;
 
   std::vector<std::thread> threads;
-  for (unsigned t = 0; t < std::max(1u, std::thread::hardware_concurrency()); t++)
+  const unsigned width = argc > 4 ? unsigned(std::atoi(argv[4])) : std::thread::hardware_concurrency();
+  for (unsigned t = 0; t < std::max(1u, width); t++)
     threads.emplace_back([&] {
       Player player;
       std::string line;
