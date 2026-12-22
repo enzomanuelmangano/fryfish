@@ -30,6 +30,8 @@ constexpr int DRAW = 0;
 // that are not: see `Engine::finish`.
 constexpr size_t LINE_LENGTH = 14;
 constexpr uint64_t FINISH_NODES = 16000;
+// How far from the last depth's a score can be told, in centipawns: see `Worker::weigh`.
+constexpr int NEAR_LAST = 25;
 
 // Mate scores count from the root in the search and from the node in the table.
 int toTable(int score, int ply) {
@@ -191,12 +193,13 @@ class Worker {
   int quiesce(int ply, int alpha, int beta);
 
   struct RootMove;
-  void searchRoot(int depth);
+  bool searchRoot(int depth);
   bool lookAt(RootMove& root, int depth, int floor);
   bool isDraw(const Position& p, int ply) const;
   bool hasLegalMove(const Position& p) const;
   bool outOfBudget();
   bool isSettled(int depth, int steady, uint64_t spent);
+  void weigh();
   int evaluate(const Position& p, int raw) const;
   void learnCorrection(const Position& p, int depth, int difference);
   // How good the moves of a piece have been, by square, after the move made this many half moves ago.
@@ -247,6 +250,7 @@ class Worker {
   };
   std::vector<RootMove> roots_;
   std::vector<int> worths_[2];  // of the lines, one depth ago and two
+  std::vector<int> weighed_;    // the score each line is given in the answer, in 64ths of a centipawn
   int rootRaw_ = NO_EVAL;  // the network's opinion of the position asked about
   Limits limits_;
   std::chrono::steady_clock::time_point started_;
@@ -429,6 +433,7 @@ void Worker::start(const Position& root, const std::vector<Key>& played, const L
   root.generateLegal(legal);
   roots_.clear();
   for (auto& w : worths_) w.clear();
+  weighed_.clear();
   for (Move m : legal)
     if (limits.among.empty() || std::find(limits.among.begin(), limits.among.end(), m) != limits.among.end()) roots_.push_back({m, -INFINITE_SCORE, 0, {}});
   result = {};
@@ -443,7 +448,7 @@ void Worker::run() {
 
   for (int depth = 1; depth <= std::min(limits_.depth, MAX_PLY - 8); depth++) {
     const uint64_t before = nodes_;
-    searchRoot(depth);
+    if (searchRoot(depth) && limits_.explain) weigh();
     if (stopped_) break;
     result.depth = depth;
 
@@ -464,10 +469,11 @@ void Worker::run() {
   }
   // Stopped before the first look was over: any legal move.
   if (roots_[0].line.empty()) roots_[0].line = {roots_[0].move}, roots_[0].score = 0;
+  const auto score = [&](size_t i) { return weighed_.empty() ? roots_[i].score : (weighed_[i] + 32) >> 6; };
   result.line = roots_[0].line;
-  result.score = roots_[0].score;
+  result.score = score(0);
   for (size_t i = 1; i < lines; i++)
-    if (!roots_[i].line.empty()) result.others.push_back({roots_[i].line, roots_[i].score});
+    if (!roots_[i].line.empty()) result.others.push_back({roots_[i].line, score(i)});
   result.nodes = nodes_;
   result.ms = elapsed();
 }
@@ -494,11 +500,26 @@ bool Worker::isSettled(int depth, int steady, uint64_t spent) {
   return depth > 3 && nodes_ >= limits_.hardNodes / 100 * uint64_t(std::clamp(percent, 20, 85));
 }
 
+// The last depth decides the moves, but not alone what they are worth: one says a
+// little too much, the next too little, and what a move costs is a difference
+// between two answers, where such errors add up. The score of a line goes a
+// quarter of the way towards what each new depth says, and is never far from the
+// last one: what was found late is told. A mate is not an opinion.
+void Worker::weigh() {
+  weighed_.resize(std::min(size_t(std::max(limits_.lines, 1)), roots_.size()), 64 * INFINITE_SCORE);
+  for (size_t i = 0; i < weighed_.size(); i++) {
+    const int score = 64 * roots_[i].score, before = weighed_[i];
+    weighed_[i] = isMate(roots_[i].score) || isMate(before / 64) ? score : std::clamp(before + (score - before) / 4, score - 64 * NEAR_LAST, score + 64 * NEAR_LAST);
+    if (i) weighed_[i] = std::min(weighed_[i], weighed_[i - 1]);
+  }
+}
+
 // One depth, for all the lines asked for together. A move has a line when it is
 // better than `floor`, which starts a little under the last line of the depth
 // before; a move that is not only has to be shown worse. When fewer moves pass
 // than the lines asked for, the floor goes down and the others are seen again.
-void Worker::searchRoot(int depth) {
+// Whether every line is of this depth, even when it was stopped after that.
+bool Worker::searchRoot(int depth) {
   const Position& p = frames_[0].position;
   const size_t lines = std::min(size_t(std::max(limits_.lines, 1)), roots_.size());
   const std::vector<RootMove> before(roots_.begin(), roots_.begin() + long(lines));
@@ -549,7 +570,7 @@ void Worker::searchRoot(int depth) {
       if (stopped_) {
         // The lines not seen again at this depth cannot be compared with the others.
         if (found < lines) std::copy(before.begin(), before.end(), roots_.begin());
-        return;
+        return found == lines;
       }
       root.nodes = nodes_ - nodesBefore;
       if (!passed) {
@@ -570,6 +591,7 @@ void Worker::searchRoot(int depth) {
   }
   // The best of a few moves does not say what the position is worth.
   if (limits_.among.empty() && frames_[0].eval != NO_EVAL && !roots_[0].move.isNoisy() && !isMate(roots_[0].score)) learnCorrection(p, depth, roots_[0].score - frames_[0].eval);
+  return true;
 }
 
 // The exact score of a root move, already made on the board, and its line; or

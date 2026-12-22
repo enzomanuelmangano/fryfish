@@ -362,6 +362,34 @@ static void wholeLines() {
   CHECK(mates >= 6);
 }
 
+// An answer that explains does not take the last depth at its word: its scores go a
+// quarter of the way towards each new one, and stay within 25 centipawns of the
+// last. A move to play is chosen by the last depth alone.
+static void everyDepthCounts() {
+  Engine engine;
+  for (const char* fen : {"r1bq2k1/3n1p1p/p5p1/1p6/4n3/2P2NB1/PP2pPPP/R1Q1K2R b KQ - 1 16", "r1b2rk1/ppp1q1pp/3pnn2/6B1/2P5/2PQ1NP1/P3PPBP/R4RK1 b - - 6 14"}) {
+    const Game g = game(fen);
+    const auto ask = [&](int depth, bool explain) {
+      engine.clear();
+      Limits limits;
+      limits.depth = depth;
+      limits.explain = explain;
+      limits.lines = 2;
+      const Result r = engine.search(g.position, g.played, limits);
+      return std::pair<int, int>(r.score, r.others[0].score);
+    };
+    double first = 0, second = 0;
+    for (int depth = 1; depth <= 9; depth++) {
+      const auto [a, b] = ask(depth, false);
+      CHECK(!isMate(a) && !isMate(b));
+      first = depth == 1 ? a : std::clamp(first + (a - first) / 4, a - 25., a + 25.);
+      second = depth == 1 ? b : std::min(first, std::clamp(second + (b - second) / 4, b - 25., b + 25.));
+    }
+    const auto [a, b] = ask(9, true);
+    CHECK(std::abs(a - first) < 2 && std::abs(b - second) < 2 && a >= b);
+  }
+}
+
 // What is told about a score never puts two of them the other way round, says the
 // same to both sides, and leaves draws and mates alone.
 static void told() {
@@ -388,6 +416,7 @@ int main() {
   settled();
   among();
   wholeLines();
+  everyDepthCounts();
   told();
   std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
   return failures ? 1 : 0;
