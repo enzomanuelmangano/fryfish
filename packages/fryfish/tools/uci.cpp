@@ -55,6 +55,7 @@ int main(int argc, char** argv) {
   std::optional<Style> style;
   uint64_t seed = std::random_device{}();
   int lines = 1;
+  bool fresh = true;
   // Not std::thread, whose stack is as small as the system likes: 128 KB with
   // musl, and a deep endgame overflows it.
   std::optional<Thread> searching;
@@ -86,7 +87,7 @@ int main(int argc, char** argv) {
       }
     } else if (word == "ucinewgame") {
       finish();
-      engine.clear();
+      fresh = true;
       seed++;  // one seed is one game
     } else if (word == "position") {
       finish();
@@ -132,6 +133,9 @@ int main(int argc, char** argv) {
         limits.hardMs = std::min(left / 8 + inc, left * 7 / 10) + 1;
       }
       engine.resume();
+      // As the module gets ready for a question: the same one gets the same answer.
+      if (fresh) engine.clear(limits.hardNodes);
+      fresh = false;
       if (style) {
         start([&player, position, played, style, seed] {
           const Choice c = player.choose({position, played, (position.fullmove - 1) * 2 + position.side}, *style, seed, INT64_MAX);
