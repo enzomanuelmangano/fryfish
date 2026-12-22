@@ -58,6 +58,7 @@ struct ChosenMove {
 };
 struct AnalysisLimits {
   std::optional<double> lines, nodes, ms;
+  std::optional<bool> background;
 };
 struct AnalysisLine {
   std::vector<std::string> moves;

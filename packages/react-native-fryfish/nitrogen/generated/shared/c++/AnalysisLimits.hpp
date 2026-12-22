@@ -42,10 +42,11 @@ namespace margelo::nitro::fryfish {
     std::optional<double> lines     SWIFT_PRIVATE;
     std::optional<double> nodes     SWIFT_PRIVATE;
     std::optional<double> ms     SWIFT_PRIVATE;
+    std::optional<bool> background     SWIFT_PRIVATE;
 
   public:
     AnalysisLimits() = default;
-    explicit AnalysisLimits(std::optional<double> lines, std::optional<double> nodes, std::optional<double> ms): lines(lines), nodes(nodes), ms(ms) {}
+    explicit AnalysisLimits(std::optional<double> lines, std::optional<double> nodes, std::optional<double> ms, std::optional<bool> background): lines(lines), nodes(nodes), ms(ms), background(background) {}
 
   public:
     friend bool operator==(const AnalysisLimits& lhs, const AnalysisLimits& rhs) = default;
@@ -63,7 +64,8 @@ namespace margelo::nitro {
       return margelo::nitro::fryfish::AnalysisLimits(
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "lines"))),
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "nodes"))),
-        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "ms")))
+        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "ms"))),
+        JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "background")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::fryfish::AnalysisLimits& arg) {
@@ -71,6 +73,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "lines"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.lines));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "nodes"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.nodes));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "ms"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.ms));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "background"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.background));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -84,6 +87,7 @@ namespace margelo::nitro {
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "lines")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "nodes")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "ms")))) return false;
+      if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "background")))) return false;
       return true;
     }
   };

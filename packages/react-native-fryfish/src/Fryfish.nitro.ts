@@ -21,6 +21,13 @@ export interface AnalysisLimits {
   nodes?: number
   /** A ceiling in milliseconds, for slow phones. Default 4000. */
   ms?: number
+  /**
+   * For a long series nobody waits for one by one, such as a game being
+   * reviewed: works on the slow cores of the phone, where the same answer takes
+   * about twice the time and a quarter of the energy. Leave room in `ms`.
+   * Default false.
+   */
+  background?: boolean
 }
 
 export interface AnalysisLine {

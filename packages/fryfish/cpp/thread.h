@@ -8,6 +8,9 @@
 
 #if defined(__APPLE__)
 #include <pthread/qos.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace fry {
@@ -43,5 +46,15 @@ class Thread {
   pthread_t handle_{};
   bool running_ = false;
 };
+
+// Where the calling thread works from now on: on the slow cores, which take twice
+// the time and a quarter of the energy, or wherever it answers soonest.
+inline void saveEnergy(bool yes) {
+#if defined(__APPLE__)
+  pthread_set_qos_class_self_np(yes ? QOS_CLASS_BACKGROUND : QOS_CLASS_USER_INITIATED, 0);
+#elif defined(__linux__)
+  setpriority(PRIO_PROCESS, id_t(gettid()), yes ? 10 : 0);
+#endif
+}
 
 }  // namespace fry

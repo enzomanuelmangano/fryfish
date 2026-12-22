@@ -31,6 +31,22 @@ std::optional<double> mateOf(int score) {
 // Numbers come from JS: NaN and out-of-range ones must not reach a cast.
 double clamped(double value, double low, double high) { return value >= low ? std::min(value, high) : low; }
 
+// While it lives, the thread works where it spends least.
+class Sparing {
+ public:
+  explicit Sparing(bool wanted) : wanted_(wanted) {
+    if (wanted_) fry::saveEnergy(true);
+  }
+  ~Sparing() {
+    if (wanted_) fry::saveEnergy(false);
+  }
+  Sparing(const Sparing&) = delete;
+  Sparing& operator=(const Sparing&) = delete;
+
+ private:
+  const bool wanted_;
+};
+
 } // namespace
 
 HybridFryfish::~HybridFryfish() {
@@ -70,6 +86,7 @@ std::shared_ptr<Promise<Analysis>> HybridFryfish::analyze(const std::string& fen
                                                           const std::optional<AnalysisLimits>& limits) {
   auto promise = Promise<Analysis>::create();
   const auto answer = [this, promise, fen, moves, limits = limits.value_or(AnalysisLimits())] {
+    const Sparing sparing(limits.background.value_or(false));
     try {
       const fry::Game game = gameFrom(fen, moves);
       fry::Limits search;
