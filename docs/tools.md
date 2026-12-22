@@ -72,7 +72,7 @@ It can be stopped and goes on from where it was, and writes `numbers.h` at the e
 ../build/ladder levels 400                            # check: every level against the one below
 ```
 
-`calibrate.py` writes `cpp/levels.h`. `--log` reads the games an earlier run printed, so only the arithmetic is done again. **Run it after any change to the network, the search or `player.cpp`**: those move every level. The yardstick is a UCI engine with `UCI_Elo`, used on this computer to say where 1400–3100 are; nothing of it reaches the app or the network.
+`calibrate.py` writes `cpp/levels.h`. With `--log FILE` every result is kept there: stopped, the same command goes on, and a second time only the arithmetic is done again. **Run it after any change to the network, the search or `player.cpp`**: those move every level. The yardstick is a UCI engine with `UCI_Elo`, used on this computer to say where 1400–3100 are; nothing of it reaches the app or the network.
 
 ## The network
 
