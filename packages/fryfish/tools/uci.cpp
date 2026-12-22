@@ -122,8 +122,13 @@ int main(int argc, char** argv) {
       limits.explain = explain;
       int64_t time[2] = {-1, -1}, increment[2] = {0, 0};
       while (in >> word) {
+        if (const Move m = position.parse(word)) {  // after `searchmoves`
+          limits.among.push_back(m);
+          continue;
+        }
+        if (word == "searchmoves" || word == "infinite") continue;
         int64_t v = 0;
-        if (word != "infinite") in >> v;
+        in >> v;
         if (word == "wtime") time[0] = v;
         if (word == "btime") time[1] = v;
         if (word == "winc") increment[0] = v;

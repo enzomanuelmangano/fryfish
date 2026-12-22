@@ -93,9 +93,12 @@ std::shared_ptr<Promise<Analysis>> HybridFryfish::analyze(const std::string& fen
       search.lines = int(clamped(limits.lines.value_or(1), 1, MAX_LINES));
       search.hardNodes = uint64_t(clamped(limits.nodes.value_or(ANALYSIS_NODES), 1, 1e12));
       search.hardMs = int64_t(clamped(limits.ms.value_or(MAX_MOVE_MS), 1, MAX_ANALYSIS_MS));
-      fry::Player& mind = player();
-      mind.engine().clear(search.hardNodes); // the same question gets the same answer
-      const fry::Result r = mind.analyse(game, search);
+      for (const std::string& text : limits.among.value_or(std::vector<std::string>())) {
+        const fry::Move m = game.position.parse(text);
+        if (!m) throw std::invalid_argument("Fryfish: not a legal move: " + text);
+        search.among.push_back(m);
+      }
+      const fry::Result r = player().analyse(game, search);
       std::vector<AnalysisLine> lines;
       const auto add = [&](const std::vector<fry::Move>& line, int score) {
         std::vector<std::string> uci;

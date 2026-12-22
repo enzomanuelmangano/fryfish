@@ -349,7 +349,8 @@ void Worker::start(const Position& root, const std::vector<Key>& played, const L
   root.generateLegal(legal);
   roots_.clear();
   for (auto& w : worths_) w.clear();
-  for (Move m : legal) roots_.push_back({m, -INFINITE_SCORE, 0, {}});
+  for (Move m : legal)
+    if (limits.among.empty() || std::find(limits.among.begin(), limits.among.end(), m) != limits.among.end()) roots_.push_back({m, -INFINITE_SCORE, 0, {}});
   result = {};
 }
 
@@ -489,7 +490,8 @@ void Worker::searchRoot(int depth) {
     window += window;
     floor = window > 800 ? -INFINITE_SCORE : std::min(floor, reach) - window / 2;
   }
-  if (frames_[0].eval != NO_EVAL && !roots_[0].move.isNoisy() && !isMate(roots_[0].score)) learnCorrection(p, depth, roots_[0].score - frames_[0].eval);
+  // The best of a few moves does not say what the position is worth.
+  if (limits_.among.empty() && frames_[0].eval != NO_EVAL && !roots_[0].move.isNoisy() && !isMate(roots_[0].score)) learnCorrection(p, depth, roots_[0].score - frames_[0].eval);
 }
 
 // The exact score of a root move, already made on the board, and its line; or
@@ -923,6 +925,7 @@ Result Engine::search(const Position& root, const std::vector<Key>& played, cons
   if (limits.explain) {
     rest.lines = 1;
     rest.explain = false;
+    rest.among.clear();
     rest.hardNodes = std::min(limits.hardNodes / 32, FINISH_NODES);
     if (limits.hardNodes != ~0ULL) main.hardNodes -= rest.hardNodes;
     if (limits.hardMs != INT64_MAX) main.hardMs -= limits.hardMs / 32;

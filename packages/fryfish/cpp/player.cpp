@@ -61,6 +61,7 @@ Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64
 
   // What an earlier question left behind would make the answer depend on it.
   engine_.clear(style.nodes);
+  analysed_.clear();
   Limits limits;
   limits.hardMs = hardMs;
   limits.softNodes = style.nodes;

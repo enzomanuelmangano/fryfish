@@ -28,6 +28,13 @@ export interface AnalysisLimits {
    * Default false.
    */
   background?: boolean
+  /**
+   * Choose among these moves only, in UCI: what else was good, or what is wrong
+   * with one of them. Asked right after an analysis of the same position it
+   * starts from what that one learnt, and 5,000 `nodes` say as much as 20,000
+   * from nothing. A move that is not legal rejects. Default all of them.
+   */
+  among?: string[]
 }
 
 export interface AnalysisLine {

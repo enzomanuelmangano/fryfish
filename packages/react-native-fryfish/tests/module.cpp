@@ -33,7 +33,7 @@ static void answers() {
   CHECK(!over->failed && !over->value);
   CHECK(broken->failed && illegal->failed);
 
-  auto lines = engine.analyze("6k1/5ppp/8/8/8/8/5PPP/3RR1K1 w - - 0 1", {}, AnalysisLimits{3, 20000, 60000, {}});
+  auto lines = engine.analyze("6k1/5ppp/8/8/8/8/5PPP/3RR1K1 w - - 0 1", {}, AnalysisLimits{3, 20000, 60000, {}, {}});
   auto none = engine.analyze("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", {}, std::nullopt);
   auto wrong = engine.analyze("broken", {}, std::nullopt);
   lines->wait(), none->wait(), wrong->wait();
@@ -48,7 +48,7 @@ static void anyNumber() {
   const double odd[] = {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity(), -1, 0, 0.5, 1e300};
   for (double a : odd) {
     auto move = engine.chooseMove(START, {}, a < 1000 || a != a ? a : 400, a);
-    auto lines = engine.analyze(START, {}, AnalysisLimits{a, 2000, a, {}});
+    auto lines = engine.analyze(START, {}, AnalysisLimits{a, 2000, a, {}, {}});
     move->wait(), lines->wait();
     CHECK(move->value && !lines->value.lines.empty());
   }
@@ -72,7 +72,7 @@ static void manyThreads() {
           else if (what == 1) engine->release();
           else if (what == 2) engine->getExternalMemorySize();
           else if (what == 3) {
-            auto p = engine->analyze(START, {"e2e4"}, AnalysisLimits{double(random() % 4), double(random() % 20000), std::nullopt, random() % 2 == 0});
+            auto p = engine->analyze(START, {"e2e4"}, AnalysisLimits{double(random() % 4), double(random() % 20000), std::nullopt, random() % 2 == 0, {}});
             std::lock_guard lock(mutex);
             analyses.push_back(p);
           } else {
@@ -97,10 +97,10 @@ static void manyThreads() {
 // `stop` cuts the question it finds, not the next one.
 static void stopIsForNow() {
   HybridFryfish engine;
-  auto cut = engine.analyze(START, {}, AnalysisLimits{1, 1e9, 60000, {}});
+  auto cut = engine.analyze(START, {}, AnalysisLimits{1, 1e9, 60000, {}, {}});
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   engine.stop();
-  auto next = engine.analyze(START, {}, AnalysisLimits{1, 60000, 60000, {}});
+  auto next = engine.analyze(START, {}, AnalysisLimits{1, 60000, 60000, {}, {}});
   cut->wait(), next->wait();
   CHECK(cut->value.nodes < 1e9 && !cut->value.lines.empty());
   CHECK(next->value.nodes >= 59000);
@@ -109,14 +109,26 @@ static void stopIsForNow() {
 // Where the thread works changes when the answer comes, not what it says.
 static void background() {
   HybridFryfish engine;
-  auto here = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, false});
-  auto there = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, true});
-  auto again = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, {}});
+  auto here = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, false, {}});
+  auto there = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, true, {}});
+  auto again = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, {}, {}});
   here->wait(), there->wait(), again->wait();
   for (auto* other : {&there, &again}) {
     CHECK((*other)->value.nodes == here->value.nodes && (*other)->value.lines.size() == here->value.lines.size());
     for (size_t i = 0; i < here->value.lines.size(); i++) CHECK((*other)->value.lines[i].moves == here->value.lines[i].moves && (*other)->value.lines[i].score == here->value.lines[i].score);
   }
+}
+
+// Only the moves asked about get a line, and one that is not legal rejects.
+static void amongMoves() {
+  HybridFryfish engine;
+  auto whole = engine.analyze(START, {"e2e4"}, AnalysisLimits{1, 60000, 60000, {}, {}});
+  auto some = engine.analyze(START, {"e2e4"}, AnalysisLimits{5, 10000, 60000, {}, std::vector<std::string>{"a7a6", "e7e5"}});
+  auto wrong = engine.analyze(START, {"e2e4"}, AnalysisLimits{1, 10000, 60000, {}, std::vector<std::string>{"e2e4"}});
+  auto none = engine.analyze(START, {"e2e4"}, AnalysisLimits{1, 10000, 60000, {}, std::vector<std::string>{}});
+  whole->wait(), some->wait(), wrong->wait(), none->wait();
+  CHECK(some->value.lines.size() == 2 && some->value.lines[0].moves[0] == "e7e5" && some->value.lines[1].moves[0] == "a7a6");
+  CHECK(wrong->failed && !none->failed && none->value.lines.size() == 1);
 }
 
 int main() {
@@ -125,6 +137,7 @@ int main() {
   anyNumber();
   manyThreads();
   stopIsForNow();
+  amongMoves();
   std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
   return failures ? 1 : 0;
 }

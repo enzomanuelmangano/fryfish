@@ -155,7 +155,6 @@ static void severalLines() {
   for (const char* fen : {Position::START, "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9", "6k1/5ppp/8/8/8/8/5PPP/3RR1K1 w - - 0 1", "7k/8/8/8/8/8/r7/7K w - - 0 1"}) {
     for (uint64_t budget : {1000, 30000}) {
       const Game g = game(fen);
-      player.engine().clear();
       Limits l = nodes(budget);
       l.lines = 3;
       const Result r = player.analyse(g, l);
@@ -281,7 +280,6 @@ static void onlyMove() {
   Player player;
   const Result played = player.analyse(forced, nodes(200000));
   CHECK(played.best().uci() == "g8h8" && played.nodes < 20000);
-  player.engine().clear();
   Limits limits;
   limits.hardNodes = 200000;
   limits.lines = 3;
@@ -295,15 +293,42 @@ static void settled() {
   Player player;
   Limits limits;
   limits.hardNodes = 400000;
-  const auto ask = [&](const char* fen) {
-    player.engine().clear();
-    return player.analyse(game(fen), limits);
-  };
+  const auto ask = [&](const char* fen) { return player.analyse(game(fen), limits); };
   const char* takeBack = "4k3/pppq1ppp/8/8/8/8/PPP2PPP/3RK3 w - - 0 1";
   const Result a = ask(takeBack), b = ask(takeBack);
   CHECK(a.best().uci() == "d1d7" && a.nodes < 250000);
   CHECK(a.nodes == b.nodes && a.score == b.score && a.line == b.line);
   CHECK(ask(Position::START).nodes <= 400000);
+}
+
+// The best among some moves: only those, best first. Right after the whole position
+// was analysed it starts from there, and otherwise from nothing, so that what was
+// asked before that does not matter.
+static void among() {
+  const Game g = game("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 4 4");
+  Player player;
+  Limits all, some;
+  all.hardNodes = 60000;
+  some.hardNodes = 20000;
+  some.lines = 5;
+  for (const char* m : {"a2a3", "d2d3", "f3f7"}) some.among.push_back(g.position.parse(m));
+  const Result alone = player.analyse(g, some);
+  const Result best = player.analyse(g, all), after = player.analyse(g, some), again = player.analyse(g, some);
+  for (const Result* r : {&alone, &after}) {
+    CHECK(r->best().uci() == "f3f7" && r->score == MATE_SCORE - 1 && r->others.size() == 2);
+    for (const Line& line : r->others) CHECK(std::count(some.among.begin(), some.among.end(), line.moves[0]) == 1 && line.moves[0] != r->best());
+  }
+  CHECK(best.best().uci() == "f3f7" && again.score == after.score);
+  // A position asked about whole never starts from what a few of its moves taught.
+  const Result whole = player.analyse(g, all);
+  CHECK(whole.nodes == best.nodes && whole.score == best.score && whole.line == best.line);
+  // Another position in between, or a level's move: from nothing again.
+  player.analyse(game(Position::START), all);
+  const Result far = player.analyse(g, some);
+  player.analyse(g, all);
+  player.choose(g, styleOf(1200), 1, INT64_MAX);
+  const Result blurred = player.analyse(g, some);
+  for (const Result* r : {&far, &blurred}) CHECK(r->nodes == alone.nodes && r->line == alone.line && r->others[0].score == alone.others[0].score);
 }
 
 // A mate is shown to its last move, and any other line far enough to say what it wins.
@@ -361,6 +386,7 @@ int main() {
   anyInput();
   onlyMove();
   settled();
+  among();
   wholeLines();
   told();
   std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);

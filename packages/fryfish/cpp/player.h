@@ -48,8 +48,14 @@ class Player {
   // The same game, style and seed give the same move
   // (unless it is so slow that `hardMs` cuts it short).
   Choice choose(const Game& game, const Style& style, uint64_t seed, int64_t hardMs);
-  // What he really thinks, held back by nothing.
+  // What he really thinks, held back by nothing. What he was asked before does not
+  // matter, except that a question about some of the moves of the position he has
+  // just analysed starts from what he learnt there, and costs little.
   Result analyse(const Game& game, Limits limits) {
+    std::vector<Key> asked = game.played;
+    asked.push_back(game.position.key);
+    if (limits.among.empty() || asked != analysed_) engine_.clear(limits.hardNodes);
+    analysed_ = std::move(asked);
     limits.explain = true;
     Result r = engine_.search(game.position, game.played, limits);
     r.score = shown(r.score);
@@ -63,6 +69,7 @@ class Player {
   Choice glance(const Game& game, int blur, uint64_t seed);
 
   Engine engine_;
+  std::vector<Key> analysed_;  // the game of the last analysis, if `engine_` still remembers it
   std::unique_ptr<Accumulators> glance_;
 };
 

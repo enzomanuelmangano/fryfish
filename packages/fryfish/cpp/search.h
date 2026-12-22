@@ -28,6 +28,8 @@ struct Limits {
   bool explain = false;
   // A mate in this many half moves is all that is looked for.
   int mate = 0;
+  // The only moves to choose among, legal ones; all of them when it is empty.
+  std::vector<Move> among;
 };
 
 struct Line {

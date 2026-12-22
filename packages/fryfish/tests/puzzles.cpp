@@ -45,7 +45,6 @@ int main(int argc, char** argv) {
         for (std::string m; words >> m;) solution.push_back(m);
         bool right = true, legal = true;
         std::string wrong;
-        player.engine().clear(limits.hardNodes);
         for (size_t i = 0; i < solution.size() && right; i++) {
           if (i % 2) {
             const auto game = Game::from(fen, played);
