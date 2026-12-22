@@ -20,6 +20,8 @@ START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 class Engine:
     def __init__(self, path):
         self.process = subprocess.Popen([path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        # Every position is spent: an answer that ends early would play with fewer.
+        self.say("setoption name Explain value false")
 
     def say(self, text):
         self.process.stdin.write(text + "\n")
