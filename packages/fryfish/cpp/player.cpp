@@ -68,7 +68,7 @@ Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64
   limits.blur = blur;
   limits.seed = seed;
   const Result r = engine_.search(p, game.played, limits);
-  return {r.best(), r.score, r.depth, r.nodes, r.ms};
+  return {r.best(), shown(r.score), r.depth, r.nodes, r.ms};
 }
 
 // The board after each of his moves, and not a move further.
@@ -94,6 +94,7 @@ Choice Player::glance(const Game& game, int blur, uint64_t seed) {
     if (score > choice.score) choice.move = m, choice.score = score;
   }
   if (!choice.move) return {};
+  choice.score = shown(choice.score);
   choice.depth = 1;
   choice.nodes = uint64_t(legal.size);
   return choice;

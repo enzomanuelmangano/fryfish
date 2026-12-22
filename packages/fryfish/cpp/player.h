@@ -51,7 +51,10 @@ class Player {
   // What he really thinks, held back by nothing.
   Result analyse(const Game& game, Limits limits) {
     limits.explain = true;
-    return engine_.search(game.position, game.played, limits);
+    Result r = engine_.search(game.position, game.played, limits);
+    r.score = shown(r.score);
+    for (Line& line : r.others) line.score = shown(line.score);
+    return r;
   }
 
   Engine& engine() { return engine_; }

@@ -153,7 +153,7 @@ int main(int argc, char** argv) {
         const Result r = engine.search(position, played, limits);
         int rank = 0;
         const auto print = [&](const std::vector<Move>& line, int score) {
-          std::cout << "info depth " << r.depth << " multipv " << ++rank << " score " << (isMate(score) ? "mate " : "cp ") << (isMate(score) ? mateIn(score) : score) << " nodes " << r.nodes << " time " << r.ms << " pv";
+          std::cout << "info depth " << r.depth << " multipv " << ++rank << " score " << (isMate(score) ? "mate " : "cp ") << (isMate(score) ? mateIn(score) : shown(score)) << " nodes " << r.nodes << " time " << r.ms << " pv";
           for (Move m : line) std::cout << ' ' << m.uci();
           std::cout << '\n';
         };

@@ -78,6 +78,18 @@ int blurred(int score, Key key, int blur, uint64_t seed) {
   return score + blur * luck / 148 * 400 / (400 + std::abs(score));
 }
 
+// Held against a much stronger judge, the scores were shy when a side is clearly
+// better and bold when it is winning, by the same amount at every budget. This is
+// what was missing at a few of them, with a straight line in between.
+int shown(int score) {
+  constexpr int AT[] = {0, 150, 300, 600, 1100}, MISSING[] = {0, 5, 55, -30, -110};
+  if (isMate(score)) return score;
+  const int size = std::abs(score);
+  int missing = MISSING[4];
+  for (int i = 4; i > 0 && size < AT[i]; i--) missing = MISSING[i - 1] + (MISSING[i] - MISSING[i - 1]) * (size - AT[i - 1]) / (AT[i] - AT[i - 1]);
+  return score < 0 ? score - missing : score + missing;
+}
+
 // ---------------------------------------------------------------------------
 // Transposition table
 

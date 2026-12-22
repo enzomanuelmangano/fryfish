@@ -126,6 +126,8 @@ constexpr bool isMate(int score) { return score >= MATE_BOUND || score <= -MATE_
 // Moves (not plies) to mate: positive when the side to move mates.
 constexpr int mateIn(int score) { return score > 0 ? (MATE_SCORE - score + 1) / 2 : -(MATE_SCORE + score) / 2; }
 // Scores are in centipawns as people read them: the network learnt them so, +100
-// wins half of the games.
+// wins half of the games. This is how one is told to who asked, a little nearer
+// to the truth. A better move never gets a lower score for it.
+int shown(int score);
 
 }  // namespace fry

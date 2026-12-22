@@ -337,6 +337,13 @@ static void wholeLines() {
   CHECK(mates >= 6);
 }
 
+// What is told about a score never puts two of them the other way round, says the
+// same to both sides, and leaves draws and mates alone.
+static void told() {
+  for (int score = 1; score < INFINITE_SCORE; score++) CHECK(shown(score) >= shown(score - 1) && shown(-score) == -shown(score));
+  for (int score : {0, MATE_SCORE, MATE_SCORE - 9, MATE_BOUND, -MATE_BOUND}) CHECK(shown(score) == score);
+}
+
 int main() {
   attacks::init();
   runningSums();
@@ -355,6 +362,7 @@ int main() {
   onlyMove();
   settled();
   wholeLines();
+  told();
   std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
   return failures ? 1 : 0;
 }
