@@ -98,6 +98,17 @@ class TranspositionTable {
   uint8_t age_ = 0;
 };
 
+#ifdef FRYFISH_TUNE
+// The numbers of numbers.h, open to change: only in the build that looks for them.
+struct Number {
+  const char* name;
+  int* value;
+  int low, high, step;
+};
+std::vector<Number> numbers();
+void numbersChanged();
+#endif
+
 class Worker;
 
 class Engine {

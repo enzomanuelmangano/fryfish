@@ -1,6 +1,7 @@
 // Asks any UCI engine, in a process of its own: what the tools that compare
 // engines share.
 #pragma once
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <cstdint>
@@ -48,6 +49,8 @@ class Uci {
       _exit(1);
     }
     close(in[0]), close(out[1]);
+    // Or the engines started later would hold them open, and outlive the tool.
+    for (int fd : {in[1], out[0]}) fcntl(fd, F_SETFD, FD_CLOEXEC);
     to_ = fdopen(in[1], "w"), from_ = fdopen(out[0], "r");
   }
   ~Uci() {
@@ -58,6 +61,13 @@ class Uci {
   Uci& operator=(const Uci&) = delete;
 
   void say(const std::string& text) { std::fprintf(to_, "%s\n", text.c_str()), std::fflush(to_); }
+  // Its next line, without the end.
+  std::string hear() {
+    char line[8192];
+    if (!std::fgets(line, sizeof line, from_)) std::fprintf(stderr, "the engine died\n"), std::exit(1);
+    line[std::strcspn(line, "\r\n")] = 0;
+    return line;
+  }
   // `position` is what follows that word: "fen ... moves ...".
   Answer ask(const std::string& position, const std::string& how) {
     Answer a;

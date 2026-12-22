@@ -18,7 +18,7 @@ ${CXX:-clang++} "${flags[@]}" "${rules[@]}" ../tests/rules.cpp -o "$out/rules"
 ${CXX:-clang++} "${flags[@]}" -ffast-math train.cpp -o "$out/train"
 ${CXX:-clang++} "${flags[@]}" "${rules[@]}" convert.cpp -o "$out/convert"
 # What a change is worth: matches, exams and energy, with any UCI engine.
-for tool in duel exam; do ${CXX:-clang++} "${flags[@]}" "${rules[@]}" $tool.cpp -o "$out/$tool"; done
+for tool in duel exam tune; do ${CXX:-clang++} "${flags[@]}" "${rules[@]}" $tool.cpp -o "$out/$tool"; done
 ${CXX:-clang++} "${flags[@]}" energy.cpp -o "$out/energy"
 for tool in shuffle rescale deepen; do ${CXX:-clang++} "${flags[@]}" $tool.cpp -o "$out/$tool"; done
 ${CXX:-clang++} "${flags[@]}" "${rules[@]}" label.cpp -o "$out/label"

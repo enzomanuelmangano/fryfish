@@ -84,11 +84,20 @@ int main(int argc, char** argv) {
       in >> word >> name >> word;
       if (name == "MultiPV") in >> lines;
       if (name == "Explain") in >> word, explain = word == "true";
+#ifdef FRYFISH_TUNE
+      for (const Number& n : numbers())
+        if (name == n.name) in >> *n.value, numbersChanged();
+#endif
       Style s;
       if (name == "Style") {
         if (in >> s.careless >> s.blur >> s.nodes) style = s;
         else style.reset();  // any other word: at full strength again
       }
+#ifdef FRYFISH_TUNE
+    } else if (word == "numbers") {
+      for (const Number& n : numbers()) std::cout << "number " << n.name << ' ' << *n.value << ' ' << n.low << ' ' << n.high << ' ' << n.step << '\n';
+      std::cout << "numbersok" << std::endl;
+#endif
     } else if (word == "ucinewgame") {
       finish();
       fresh = true;

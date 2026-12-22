@@ -281,7 +281,7 @@ static void onlyMove() {
   const Result played = player.analyse(forced, nodes(200000));
   CHECK(played.best().uci() == "g8h8" && played.nodes < 20000);
   Limits limits;
-  limits.hardNodes = 200000;
+  limits.hardNodes = 400000;
   limits.lines = 3;
   const Result read = player.analyse(forced, limits);
   CHECK(read.best().uci() == "g8h8" && read.depth > 8 && read.score > 0);

@@ -2,13 +2,15 @@
 // with the colours swapped, and stops as soon as the answer is sure enough: a
 // sequential test between "worth LOW points" and "worth HIGH points", 5% wrong
 // either way. On a Mac it also says what each of the two spent.
-//   duel NEW OLD OPENINGS [nodes=8000] [oldnodes=NODES] [low=0] [high=5] [games=40000] [threads=5] [fresh=1] [lines=1]
-// OPENINGS has a FEN on each line. `fresh` empties the memory before each move, as
-// an app that asks one question at a time does.
+//   duel NEW OLD OPENINGS [nodes=8000] [oldnodes=NODES] [low=0] [high=5] [games=40000] [threads=5] [fresh=1] [lines=1] [skip=0] [sure=2.94]
+// OPENINGS has a FEN on each line, and `skip` starts further down. `fresh` empties
+// the memory before each move, as an app that asks one question at a time does.
+// `sure` is how much evidence ends it early: 1000 plays every game.
 #include <signal.h>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -19,57 +21,9 @@
 #include <thread>
 #include <vector>
 
-#include "../cpp/position.h"
-#include "ask.h"
-
-using namespace fry;
+#include "game.h"
 
 namespace {
-
-struct Player {
-  explicit Player(const char* path) : engine(path) {}
-  Uci engine;
-  uint64_t nodes = 0, moves = 0;
-};
-
-// 2 when White wins, 1 for a draw, 0 when Black wins.
-int play(Player* players[2], const std::string how[2], bool fresh, const std::string& opening) {
-  Position p;
-  p.setFen(opening);
-  std::string start = opening, moves;
-  std::vector<Key> seen;
-  for (Player* u : {players[0], players[1]}) u->engine.say("ucinewgame");
-  int won[2] = {0, 0}, level = 0;
-  for (int ply = 0; ply < 400; ply++) {
-    MoveList legal;
-    p.generateLegal(legal);
-    if (!legal.size) return p.inCheck() ? (p.side == WHITE ? 0 : 2) : 1;
-    if (p.halfmoves >= 100 || p.insufficientMaterial() || std::count(seen.begin(), seen.end(), p.key) >= 2) return 1;
-    seen.push_back(p.key);
-    Player& u = *players[p.side];
-    if (fresh) u.engine.say("ucinewgame");
-    const Answer a = u.engine.ask("fen " + start + (moves.empty() ? "" : " moves" + moves), how[p.side]);
-    u.nodes += a.nodes, u.moves++;
-    const int score = a.lines.empty() ? 0 : a.lines[0].score;
-    const Move m = p.parse(a.best);
-    if (!m) {
-      std::fprintf(stderr, "not a legal move in %s\n", p.fen().c_str());
-      std::exit(1);
-    }
-    // Both agree for a while: no need to see the end.
-    const int white = p.side == WHITE ? score : -score;
-    won[WHITE] = white >= 700 ? won[WHITE] + 1 : 0;
-    won[BLACK] = white <= -700 ? won[BLACK] + 1 : 0;
-    level = ply >= 60 && std::abs(score) <= 8 ? level + 1 : 0;
-    if (won[WHITE] >= 6) return 2;
-    if (won[BLACK] >= 6) return 0;
-    if (level >= 10) return 1;
-    p = p.after(m);
-    if (p.halfmoves == 0) start = p.fen(), moves.clear(), seen.clear();
-    else moves += " " + m.uci();
-  }
-  return 1;
-}
 
 double rateOf(double elo) { return 1 / (1 + std::pow(10, -elo / 400)); }
 double eloOf(double rate) { return -400 * std::log10(1 / std::clamp(rate, 1e-4, 1 - 1e-4) - 1); }
@@ -79,8 +33,8 @@ double eloOf(double rate) { return -400 * std::log10(1 / std::clamp(rate, 1e-4, 
 int main(int argc, char** argv) {
   signal(SIGPIPE, SIG_IGN);
   attacks::init();
-  if (argc < 4) return std::puts("duel NEW OLD OPENINGS [nodes=8000] [oldnodes=] [low=0] [high=5] [games=40000] [threads=5] [fresh=1] [lines=1]"), 1;
-  std::map<std::string, std::string> set = {{"nodes", "8000"}, {"oldnodes", ""}, {"low", "0"}, {"high", "5"}, {"games", "40000"}, {"threads", "5"}, {"fresh", "1"}, {"skip", "0"}, {"lines", "1"}};
+  if (argc < 4) return std::puts("duel NEW OLD OPENINGS [nodes=8000] [oldnodes=] [low=0] [high=5] [games=40000] [threads=5] [fresh=1] [lines=1] [skip=0] [sure=2.94]"), 1;
+  std::map<std::string, std::string> set = {{"nodes", "8000"}, {"oldnodes", ""}, {"low", "0"}, {"high", "5"}, {"games", "40000"}, {"threads", "5"}, {"fresh", "1"}, {"skip", "0"}, {"lines", "1"}, {"sure", "2.94"}};
   for (int i = 4; i < argc; i++) {
     const std::string a = argv[i];
     const size_t eq = a.find('=');
@@ -95,6 +49,7 @@ int main(int argc, char** argv) {
   const double low = std::atof(set["low"].c_str()), high = std::atof(set["high"].c_str());
   const int pairs = std::atoi(set["games"].c_str()) / 2, skip = std::atoi(set["skip"].c_str());
   const bool fresh = set["fresh"] == "1";
+  const double sure = std::atof(set["sure"].c_str());
 
   std::mutex mutex;
   std::atomic<int> next{0};
@@ -103,6 +58,7 @@ int main(int argc, char** argv) {
   Spent spent[2];
   uint64_t nodes[2] = {}, moves[2] = {};
   double llr = 0;
+  auto said = std::chrono::steady_clock::now();
   const auto say = [&](const char* verdict) {
     double mean = 0, square = 0;
     for (int i = 0; i < 5; i++) mean += results[i] * i / 4.0, square += results[i] * i * i / 16.0;
@@ -114,8 +70,7 @@ int main(int argc, char** argv) {
   std::vector<std::thread> pool;
   for (int t = 0; t < std::atoi(set["threads"].c_str()); t++)
     pool.emplace_back([&] {
-      Player one(argv[1]), two(argv[2]);
-      for (Player* u : {&one, &two}) u->engine.say("setoption name MultiPV value " + set["lines"] + "\nsetoption name Explain value false");
+      Player one(argv[1], set["lines"]), two(argv[2], set["lines"]);
       const std::string hows[2] = {"nodes " + set["nodes"], "nodes " + set["oldnodes"]};
       for (int i; !over && (i = next++) < pairs;) {
         const std::string& opening = openings[size_t(i + skip) % openings.size()];
@@ -135,8 +90,8 @@ int main(int argc, char** argv) {
         mean /= done, square = square / done - mean * mean;
         const double a = rateOf(low), b = rateOf(high);
         llr = done > 50 && square > 0 ? done * (b - a) * (2 * mean - a - b) / (2 * square) : 0;
-        if (std::abs(llr) > 2.94 && !over) over = true;
-        if (done % 250 == 0) say("");
+        if (std::abs(llr) > sure && !over) over = true;
+        if (const auto now = std::chrono::steady_clock::now(); now - said > std::chrono::minutes(1)) said = now, say("");
       }
       std::lock_guard lock(mutex);
       int k = 0;

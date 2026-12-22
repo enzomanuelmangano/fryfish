@@ -43,10 +43,21 @@ One change at a time, against a build kept from before it: quality up at the sam
 ```
 
 - `duel` plays the same openings with both colours and empties the memory before each move, as a module that is asked one question at a time does. 3,000 games see 10 points, 12,000 see 5.
+- **A gain at 8,000 positions is a guess for 400,000.** Keep nothing before a match at 40,000 or more, and the exam at the limits of a real app.
 - `energy` reads what macOS counts for the engine's process: it stays right within 2% while other programs run. It asks the fixed boards of `tests/questions.txt` at the limits of a real app.
 - The judge's answers stay in their file and are never asked twice, so a second engine costs only the moves where it differs.
 - `setoption name Explain value false`: every position is spent, no answer ends early. `duel` plays so, to compare at equal positions.
 - `taskpolicy -b` in front of a command keeps it on the slow cores, as `background` does in the module.
+
+## The numbers of the search
+
+`cpp/numbers.h` has them all: how much less a late move is searched, how far ahead is far enough, how fast it learns. They are never moved by hand, because they lean on each other:
+
+```sh
+./tune.sh openings.txt                                           # 15,000 pairs of games, 45 minutes on 5 threads
+```
+
+It can be stopped and goes on from where it was, and writes `numbers.h` at the end. Then a match against the engine before, as for any change. Run it again after a new network, whose centipawns they are in.
 
 ## The levels
 
