@@ -155,8 +155,9 @@ class Worker {
   template <NodeType NODE>
   int quiesce(int ply, int alpha, int beta);
 
-  int aspirate(int depth, int guess);
-  void searchOthers(int depth);
+  struct RootMove;
+  void searchRoot(int depth);
+  bool lookAt(RootMove& root, int depth, int floor);
   bool isDraw(const Position& p, int ply) const;
   bool hasLegalMove(const Position& p) const;
   bool outOfBudget();
@@ -195,12 +196,19 @@ class Worker {
     Correction pieces[2][2][CORRECTION_SIZE];
   } learned_;
 
-  MoveList rootMoves_;
-  MoveList taken_;  // root moves that already have their line
+  // A move from the position asked about. The first `Limits::lines` of the list
+  // are the best ones, each with a line and a score of its own.
+  struct RootMove {
+    Move move;
+    int score = -INFINITE_SCORE;
+    uint64_t nodes = 0;  // what the last depth spent on it
+    std::vector<Move> line;
+  };
+  std::vector<RootMove> roots_;
+  int rootRaw_ = NO_EVAL;  // the network's opinion of the position asked about
   Limits limits_;
   std::chrono::steady_clock::time_point started_;
   uint64_t nodes_ = 0;
-  uint64_t rootNodes_[64][64];
   int nullMoveFrom_ = 0;
   bool stopped_ = false;
 };
@@ -305,7 +313,6 @@ void Worker::start(const Position& root, const std::vector<Key>& played, const L
   keys_.reserve(played.size() + MAX_PLY + 8);
   keys_ = played;
   keys_.push_back(root.key);
-  std::memset(rootNodes_, 0, sizeof rootNodes_);
   for (Frame& f : frames_) {
     f.continuation = &learned_.none;
     f.move = f.excluded = f.killer = Move{};
@@ -313,93 +320,154 @@ void Worker::start(const Position& root, const std::vector<Key>& played, const L
   }
   frames_[0].position = root;
   accumulators_.reset(root);
-  rootMoves_.size = taken_.size = 0;
-  root.generateLegal(rootMoves_);
+  MoveList legal;
+  root.generateLegal(legal);
+  roots_.clear();
+  for (Move m : legal) roots_.push_back({m, -INFINITE_SCORE, 0, {}});
   result = {};
 }
 
 void Worker::run() {
-  if (!rootMoves_.size) return;
+  if (roots_.empty()) return;
+  const size_t lines = std::min(size_t(std::max(limits_.lines, 1)), roots_.size());
+  rootRaw_ = frames_[0].position.inCheck() ? NO_EVAL : accumulators_.evaluate(frames_[0].position);
   Move lastBest;
   int steady = 0;
 
   for (int depth = 1; depth <= std::min(limits_.depth, MAX_PLY - 8); depth++) {
-    const int score = aspirate(depth, result.score);
+    const uint64_t before = nodes_;
+    searchRoot(depth);
     if (stopped_) break;
-    if (limits_.lines > 1 && !result.line.empty()) result.others.insert(result.others.begin(), {result.line, result.score});
-    result.score = score;
-    result.line.assign(pv_[0], pv_[0] + pvLength_[0]);
     result.depth = depth;
-    if (limits_.lines > 1) {
-      searchOthers(depth);
-      if (stopped_) break;
-    }
 
-    const Move best = result.best();
-    steady = best == lastBest ? std::min(steady + 1, 8) : 0;
-    lastBest = best;
+    const RootMove& best = roots_[0];
+    steady = best.move == lastBest ? std::min(steady + 1, 8) : 0;
+    lastBest = best.move;
     // A best move that took most of the effort, and has not changed, is settled.
-    const double effort = double(rootNodes_[best.from()][best.to()]) / double(std::max<uint64_t>(nodes_, 1));
+    const double effort = double(best.nodes) / double(std::max<uint64_t>(nodes_ - before, 1));
     const double patience = (1.75 - effort) * (1.2 - 0.05 * steady);
     if (double(nodes_) >= double(limits_.softNodes) * patience) break;
     if (limits_.softMs != INT64_MAX && double(elapsed()) >= double(limits_.softMs) * patience) break;
     // Nothing to choose: a player saves the time. Someone who asked what the
     // position is worth still wants the answer.
     const bool playing = limits_.softNodes != ~0ULL || limits_.softMs != INT64_MAX;
-    if (playing && rootMoves_.size == 1 && depth >= 8) break;
+    if (playing && roots_.size() == 1 && depth >= 8) break;
   }
-  // Stopped before the first look was over.
-  if (result.line.empty()) result.line = {rootMoves_[0]};
+  // Stopped before the first look was over: any legal move.
+  if (roots_[0].line.empty()) roots_[0].line = {roots_[0].move}, roots_[0].score = 0;
+  result.line = roots_[0].line;
+  result.score = roots_[0].score;
+  for (size_t i = 1; i < lines; i++)
+    if (!roots_[i].line.empty()) result.others.push_back({roots_[i].line, roots_[i].score});
   result.nodes = nodes_;
   result.ms = elapsed();
 }
 
-// The next best moves, each found by searching again without the better ones.
-void Worker::searchOthers(int depth) {
-  std::vector<Line> found;
-  taken_.size = 0;
-  taken_.add(result.best());
-  while (int(found.size()) + 1 < limits_.lines && taken_.size < rootMoves_.size) {
-    const size_t at = found.size();
-    const int score = aspirate(depth, at + 1 < result.others.size() ? result.others[at + 1].score : result.score);
-    if (stopped_) break;
-    found.push_back({std::vector<Move>(pv_[0], pv_[0] + pvLength_[0]), score});
-    taken_.add(pv_[0][0]);
+// One depth, for all the lines asked for together. A move has a line when it is
+// better than `floor`, which starts a little under the last line of the depth
+// before; a move that is not only has to be shown worse. When fewer moves pass
+// than the lines asked for, the floor goes down and the others are seen again.
+void Worker::searchRoot(int depth) {
+  const Position& p = frames_[0].position;
+  const size_t lines = std::min(size_t(std::max(limits_.lines, 1)), roots_.size());
+  const std::vector<RootMove> before(roots_.begin(), roots_.begin() + long(lines));
+  frames_[0].eval = rootRaw_ == NO_EVAL ? NO_EVAL : evaluate(p, rootRaw_);
+
+  // The ones with a line first, then the order any position would try them in.
+  size_t sorted = lines;
+  Picker picker(*this, 0, Move{}, false);
+  while (const Move m = picker.next())
+    for (size_t i = sorted; i < roots_.size(); i++)
+      if (roots_[i].move == m) {
+        std::swap(roots_[sorted++], roots_[i]);
+        break;
+      }
+
+  int window = 11;
+  int floor = depth < 4 || isMate(roots_[lines - 1].score) ? -INFINITE_SCORE : roots_[lines - 1].score - window;
+  size_t found = 0;  // the moves with a line at this depth, at the front and in order
+  while (true) {
+    int reach = -INFINITE_SCORE;  // no refused move is better than this
+    for (size_t i = found; i < roots_.size(); i++) {
+      RootMove& root = roots_[i];
+      const Move m = root.move;
+      const uint64_t nodesBefore = nodes_;
+      const Position next = p.after(m);
+      table_.prefetch(next.key);
+      enter(0, next, m, false);
+      frames_[1].killer = Move{};
+      const int bar = found < lines ? floor : roots_[lines - 1].score, full = depth - 1;
+      bool passed = i < lines;
+      if (!passed) {
+        const bool noisy = m.isNoisy();
+        const int count = int(i - lines) + 2;
+        int lower = full;
+        if (depth >= 2 && count > 2 && !(noisy && count < 4)) {
+          const int history = noisy ? int(captureHistory(p, m)) : quietHistory(0, p, m);
+          const int r = (noisy ? REDUCTIONS.noisy : REDUCTIONS.quiet)[std::min(depth, 63)][std::min(count, 63)] - 2 - next.inCheck() + (roots_[0].move.isNoisy() && !noisy) - history / (noisy ? 7000 : 8000);
+          lower = std::clamp(full - r, 1, std::max(full, 1));
+        }
+        int score = bar == -INFINITE_SCORE ? INFINITE_SCORE : -search<NON_PV>(1, lower, -bar - 1, -bar, true);
+        if (!stopped_ && score > bar && lower < full) {
+          const int deeper = full + (score > bar + 36 + 8 * full / 5) - (score < bar + 6);
+          if (deeper > lower) score = -search<NON_PV>(1, deeper, -bar - 1, -bar, true);
+        }
+        passed = !stopped_ && score > bar;
+        if (!passed) root.score = score;
+      }
+      if (passed) passed = lookAt(root, depth, bar);
+      leave();
+      if (stopped_) {
+        // The lines not seen again at this depth cannot be compared with the others.
+        if (found < lines) std::copy(before.begin(), before.end(), roots_.begin());
+        return;
+      }
+      root.nodes = nodes_ - nodesBefore;
+      if (!passed) {
+        reach = std::max(reach, root.score);
+        continue;
+      }
+      const auto place = std::upper_bound(roots_.begin(), roots_.begin() + long(found), root, [](const RootMove& a, const RootMove& b) { return a.score > b.score; });
+      std::rotate(place, roots_.begin() + long(i), roots_.begin() + long(i) + 1);
+      found = std::min(found + 1, lines);
+      if (i >= lines) {
+        const int bonus = std::min(170 * depth - 60, 1700);
+        m.isNoisy() ? captureHistory(p, m).learn(bonus) : learnQuiet(0, p, m, bonus);
+      }
+    }
+    if (found == lines) break;
+    window += window;
+    floor = window > 800 ? -INFINITE_SCORE : std::min(floor, reach) - window / 2;
   }
-  taken_.size = 0;
-  // Cut short: the places not reached keep what the depth before said.
-  for (const Line& old : result.others) {  // the best of the depth before is among them
-    if (int(found.size()) + 1 >= limits_.lines) break;
-    const auto same = [&](const Line& l) { return l.moves[0] == old.moves[0]; };
-    if (old.moves[0] != result.best() && std::none_of(found.begin(), found.end(), same)) found.push_back(old);
-  }
-  std::stable_sort(found.begin(), found.end(), [](const Line& a, const Line& b) { return a.score > b.score; });
-  result.others = std::move(found);
-  if (!result.others.empty() && result.others[0].score > result.score) {
-    std::swap(result.line, result.others[0].moves);
-    std::swap(result.score, result.others[0].score);
-  }
+  if (frames_[0].eval != NO_EVAL && !roots_[0].move.isNoisy() && !isMate(roots_[0].score)) learnCorrection(p, depth, roots_[0].score - frames_[0].eval);
 }
 
-int Worker::aspirate(int depth, int guess) {
-  if (depth < 4 || isMate(guess)) return search<PV>(0, depth, -INFINITE_SCORE, INFINITE_SCORE, false);
-  int window = 11, reduced = 0;
-  int alpha = std::max(guess - window, -INFINITE_SCORE), beta = std::min(guess + window, INFINITE_SCORE);
+// The exact score of a root move, already made on the board, and its line; or
+// false when it is not above `floor`. It looks near the last score first: a
+// narrow window is quick, and is widened on the side where it was wrong.
+bool Worker::lookAt(RootMove& root, int depth, int floor) {
+  const int guess = std::max(root.score, floor);
+  int window = 11, reduced = 0, alpha = floor, beta = INFINITE_SCORE;
+  if (depth >= 4 && guess != -INFINITE_SCORE && !isMate(guess)) alpha = std::max(guess - window, floor), beta = guess + window;
   while (true) {
-    const int score = search<PV>(0, std::max(depth - reduced, 1), alpha, beta, false);
-    if (stopped_) return score;
+    const int score = -search<PV>(1, std::max(depth - 1 - reduced, 0), -beta, -alpha, false);
+    if (stopped_) return false;
     if (score <= alpha) {
+      if (alpha == floor) return root.score = score, false;
       beta = (alpha + beta) / 2;
-      alpha = std::max(score - window, -INFINITE_SCORE);
+      alpha = std::max(score - window, floor);
       reduced = 0;
     } else if (score >= beta) {
       beta = std::min(score + window, INFINITE_SCORE);
       reduced = std::min(reduced + 1, 3);
     } else {
-      return score;
+      root.score = score;
+      root.line.assign(1, root.move);
+      root.line.insert(root.line.end(), pv_[1], pv_[1] + pvLength_[1]);
+      return true;
     }
     window += window;
-    if (window > 800) alpha = -INFINITE_SCORE, beta = INFINITE_SCORE;
+    if (window > 800) alpha = floor, beta = INFINITE_SCORE;
   }
 }
 
@@ -478,24 +546,21 @@ void Worker::learnCorrection(const Position& p, int depth, int difference) {
 template <Worker::NodeType NODE>
 int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
   constexpr bool isPv = NODE == PV;
-  const bool isRoot = ply == 0;
   pvLength_[ply] = 0;
   if (depth <= 0) return quiesce<NODE>(ply, alpha, beta);
-  if (!isRoot && outOfBudget()) return 0;
+  if (outOfBudget()) return 0;
 
   Frame& f = frames_[ply];
   const Position& p = f.position;
   const bool inCheck = p.inCheck();
   const Move excluded = f.excluded;
 
-  if (!isRoot) {
-    if (isDraw(p, ply)) return DRAW;
-    if (ply >= MAX_PLY) return inCheck ? DRAW : evaluate(p, accumulators_.evaluate(p));
-    // No line from here can beat a mate already found closer to the root.
-    alpha = std::max(alpha, -MATE_SCORE + ply);
-    beta = std::min(beta, MATE_SCORE - ply - 1);
-    if (alpha >= beta) return alpha;
-  }
+  if (isDraw(p, ply)) return DRAW;
+  if (ply >= MAX_PLY) return inCheck ? DRAW : evaluate(p, accumulators_.evaluate(p));
+  // No line from here can beat a mate already found closer to the root.
+  alpha = std::max(alpha, -MATE_SCORE + ply);
+  beta = std::min(beta, MATE_SCORE - ply - 1);
+  if (alpha >= beta) return alpha;
 
   // ---- What is already known
   bool hit;
@@ -593,7 +658,6 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
 
   while (const Move m = picker.next()) {
     if (m == excluded) continue;
-    if (isRoot && std::find(taken_.begin(), taken_.end(), m) != taken_.end()) continue;
     if (!p.isLegal(m)) continue;
     count++;
 
@@ -601,7 +665,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     const int history = noisy ? int(captureHistory(p, m)) : quietHistory(ply, p, m);
 
     // ---- Moves not worth a search
-    if (!isRoot && best > -MATE_BOUND && p.hasPieces(p.side)) {
+    if (best > -MATE_BOUND && p.hasPieces(p.side)) {
       const int reduced = std::max(depth - REDUCTIONS.quiet[std::min(depth, 63)][std::min(count, 63)] + history / 12000, 0);
       if (!noisy) {
         if (count >= (4 + depth * depth) / (2 - improving)) picker.skipQuiets();
@@ -618,7 +682,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
 
     // ---- Is this the only good move? Then look further.
     int extension = 0;
-    if (!isRoot && depth >= 5 && m == tableMove && !excluded && known.depth >= depth - 3 && known.bound() != TranspositionTable::UPPER && !isMate(tableScore) && ply < 2 * result.depth + 16) {
+    if (depth >= 5 && m == tableMove && !excluded && known.depth >= depth - 3 && known.bound() != TranspositionTable::UPPER && !isMate(tableScore) && ply < 2 * result.depth + 16) {
       const int singleBeta = tableScore - depth * (wasPv && !isPv ? 12 : 8) / 5;
       f.excluded = m;
       const int score = search<NON_PV>(ply, (depth - 1) / 2, singleBeta - 1, singleBeta, cutNode);
@@ -632,12 +696,11 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
 
     const Position next = p.after(m);
     table_.prefetch(next.key);
-    const uint64_t nodesBefore = nodes_;
     enter(ply, next, m, false);
     const int newDepth = depth - 1 + extension;
     int score = 0;
 
-    if (depth >= 2 && count > 1 + isRoot && !(isPv && noisy && count < 4)) {
+    if (depth >= 2 && count > 1 && !(isPv && noisy && count < 4)) {
       // ---- Late moves are probably worse: check that cheaply first
       int r = (noisy ? REDUCTIONS.noisy : REDUCTIONS.quiet)[std::min(depth, 63)][std::min(count, 63)];
       r += !isPv;
@@ -661,7 +724,6 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     if (isPv && (count == 1 || score > alpha)) score = -search<PV>(ply + 1, newDepth, -beta, -alpha, false);
     leave();
     if (stopped_) return 0;
-    if (isRoot) rootNodes_[m.from()][m.to()] += nodes_ - nodesBefore;
 
     if (score > best) {
       best = score;
@@ -680,9 +742,6 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
   }
 
   if (!count) return excluded ? alpha : inCheck ? -MATE_SCORE + ply : DRAW;
-
-  // Without its best moves the root says nothing about the position.
-  if (isRoot && taken_.size) return best;
 
   // ---- Learn from it
   if (best >= beta) {
