@@ -17,7 +17,7 @@ cd packages/fryfish/tools
 | `tests/engine.cpp` | network, search, levels, time limits, 60,000 damaged inputs |
 | `react-native-fryfish/tests` | the module's queue and thread, used from several threads at once |
 | `tests/answers.cpp` | fixed questions, compared with `answers.json` |
-| `tests/puzzles.cpp` | 1,500 Lichess puzzles (CC0), from 500 to 3000: at least 94% |
+| `tests/puzzles.cpp` | 1,500 Lichess puzzles (CC0), from 500 to 3000, each move asked from an empty memory: at least 94.5% |
 | `example/` | the packed `react-native-fryfish` in a real app, asked the same questions as `answers.json` |
 
 On every push CI runs them on x86, arm, Mac and 32 bits, watches memory and threads, and runs the app on an iOS simulator and an Android emulator. On a pull request the new engine also plays the old one.
@@ -48,6 +48,7 @@ One change at a time, against a build kept from before it: quality up at the sam
 - `moves` is for boards that follow each other in games, one part of a game after the other: how far the engine is from the judge on the score before a move less the one after, which is all a review of a game says. 2,400 moves see a difference of 0.15 points on an error of about 4, in a few minutes where games take hours. The judge looks with the same word: `exam judge … moves …`.
 - `energy` reads what macOS counts for the engine's process: it stays right within 2% while other programs run. It asks the fixed boards of `tests/questions.txt` at the limits of a real app.
 - The judge's answers stay in their file and are never asked twice, so a second engine costs only the moves where it differs.
+- `../build/puzzles hard.csv 60000 0 5`, with some 3,000 of the puzzles Lichess rates 1900 or more in `hard.csv`: in a minute, whether it sees more tactics. That is not strength: changes that solved more of them have lost games.
 - `setoption name Explain value false`: every position is spent, no answer ends early. `duel` plays so, to compare at equal positions.
 - `taskpolicy -b` in front of a command keeps it on the slow cores, as `background` does in the module.
 

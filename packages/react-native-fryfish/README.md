@@ -12,7 +12,15 @@ const move = await engine?.chooseMove(startFen, ['e2e4'], 1200, 42)
 
 // The three best moves at full strength, with a score or a forced mate.
 const analysis = await engine?.analyze(startFen, ['e2e4'], { lines: 3 })
+
+// One position of a game being reviewed, on the slow cores: twice the time, a quarter of the energy.
+await engine?.analyze(startFen, ['e2e4'], { lines: 2, nodes: 400_000, ms: 4000, background: true })
+
+// The best among some moves only: what else was good, or what is wrong with one.
+await engine?.analyze(startFen, ['e2e4'], { nodes: 5_000, among: ['g8f6', 'f7f6'] })
 ```
+
+An analysis ends as soon as more of it would only say the same, always at the same place for the same question. Its lines go on to the mate, or for 14 half moves.
 
 Scores are centipawns for the side that moves: +100 wins half of the games. `stop()` cuts an answer short, `release()` frees the memory. The whole contract is in `src/Fryfish.nitro.ts`.
 
