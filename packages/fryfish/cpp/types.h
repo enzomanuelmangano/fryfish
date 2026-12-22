@@ -1,6 +1,5 @@
 // The vocabulary of the engine: squares, pieces, bitboards and moves.
 #pragma once
-#include <array>
 #include <cstdint>
 #include <string>
 
@@ -69,15 +68,21 @@ struct Move {
 };
 
 struct MoveList {
-  std::array<Move, 256> moves;
+  // In a union so that nobody clears it: a list is made at every position, and
+  // `size` says how much of it is written.
+  union {
+    Move moves[256];
+  };
   int size = 0;
+
+  MoveList() {}
 
   // No position `setFen` takes has this many moves; the check costs nothing.
   void add(Move m) {
-    if (size < int(moves.size())) moves[size++] = m;
+    if (size < 256) moves[size++] = m;
   }
-  const Move* begin() const { return moves.data(); }
-  const Move* end() const { return moves.data() + size; }
+  const Move* begin() const { return moves; }
+  const Move* end() const { return moves + size; }
   Move operator[](int i) const { return moves[i]; }
 };
 

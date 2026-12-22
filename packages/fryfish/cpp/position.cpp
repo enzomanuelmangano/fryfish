@@ -1,6 +1,7 @@
 #include "position.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <sstream>
 #include <utility>
