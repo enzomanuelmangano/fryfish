@@ -327,14 +327,22 @@ bool Position::isPseudoLegal(Move m) const {
   if (!m) return false;
   const uint8_t piece = at(m.from());
   if (piece == NO_PIECE || colorOf(piece) != side) return false;
-  MoveList list;
   // Moves out of the ordinary and replies to a check are rare: look them up.
-  if (checkers || typeOf(piece) == PAWN || m.isCastle() || m.isPromotion() || m.isEnPassant()) {
+  if (checkers || m.isCastle() || m.isPromotion() || m.isEnPassant()) {
+    MoveList list;
     if (m.isCapture() || (m.isPromotion() && m.promotion() == QUEEN)) generateNoisy(list);
     else generateQuiet(list);
     for (Move x : list)
       if (x == m) return true;
     return false;
+  }
+  if (typeOf(piece) == PAWN) {
+    const int ahead = side == WHITE ? 8 : -8;
+    if (bit(m.to()) & (0xFFULL << 56 | 0xFFULL)) return false;  // it would have to promote
+    if (m.kind() == Move::CAPTURE) return PAWN_ATTACKS[side][m.from()] & colors[~side] & bit(m.to());
+    if (occupied() & bit(m.to())) return false;
+    if (m.kind() == Move::QUIET) return m.to() == m.from() + ahead;
+    return m.kind() == Move::DOUBLE_PUSH && rankOf(m.from()) == (side == WHITE ? 1 : 6) && m.to() == m.from() + 2 * ahead && !(occupied() & bit(m.from() + ahead));
   }
   if (m.kind() != Move::QUIET && m.kind() != Move::CAPTURE) return false;
   const Bitboard goal = m.isCapture() ? colors[~side] : ~occupied();
