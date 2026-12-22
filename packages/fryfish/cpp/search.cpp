@@ -757,7 +757,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
   if (!isPv && !inCheck && !excluded) {
     // So far ahead that a quiet move will do. Not for the first reply: there it
     // would hide a quiet mate for many depths.
-    if (depth <= 8 && ply > 1 && !isMate(better) && !isMate(beta) && better - AHEAD * (depth - improving) >= beta) return (better + beta) / 2;
+    if (depth <= AHEAD_DEPTH && ply > 1 && !isMate(better) && !isMate(beta) && better - AHEAD * (depth - improving) >= beta) return (better + beta) / 2;
     // So far behind that only captures can help.
     if (depth <= 3 && better + BEHIND + BEHIND_GROWTH * depth < alpha) {
       const int score = quiesce<NON_PV>(ply, alpha, alpha + 1);
@@ -765,14 +765,14 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     }
     // Let them move twice: if that still does not hurt, this node is won.
     if (depth >= 3 && better >= beta && eval >= beta + TWICE - TWICE_GROWTH * depth && p.hasPieces(p.side) && frames_[ply - 1].move && !isMate(beta) && ply >= nullMoveFrom_) {
-      const int r = 5 + depth / 4 + std::min((better - beta) / TWICE_AHEAD, 3);
+      const int r = (TWICE_LESS + TWICE_LESS_GROWTH * depth) / 100 + std::min((better - beta) / TWICE_AHEAD, 3);
       enter(ply, Move{});
       int score = -search<NON_PV>(ply + 1, depth - r, -beta, -beta + 1, !cutNode);
       leave();
       if (stopped_) return 0;
       if (score >= beta) {
         if (isMate(score)) score = beta;
-        if (nullMoveFrom_ || depth < 14) return score;
+        if (nullMoveFrom_ || depth < TWICE_CHECKED) return score;
         // Deep down, make sure it was not zugzwang.
         nullMoveFrom_ = ply + 3 * (depth - r) / 4;
         const int check = search<NON_PV>(ply, depth - r, beta - 1, beta, false);

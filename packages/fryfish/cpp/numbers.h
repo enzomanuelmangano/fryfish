@@ -22,14 +22,20 @@ NUMBER(NOISY_HISTORY_PLY, 10413, 3000, 20000, 1100)
 // When the reduced look finds more than was hoped, by how much to look deeper still.
 NUMBER(LOOK_DEEPER, 40, 5, 120, 9)
 
-// Positions that need no move to be judged. So far ahead, for each half move left;
-// so far behind; ahead enough to let them move twice; a capture that wins by far.
+// Positions that need no move to be judged. So far ahead, for each half move left,
+// up to a depth; so far behind; ahead enough to let them move twice, how much less
+// deep that is searched, in hundredths of a half move, and from which depth it is
+// looked at again; a capture that wins by far.
 NUMBER(AHEAD, 79, 25, 130, 7)
+NUMBER(AHEAD_DEPTH, 8, 4, 14, 2)
 NUMBER(BEHIND, 101, 40, 400, 36)
 NUMBER(BEHIND_GROWTH, 190, 60, 400, 32)
 NUMBER(TWICE, 93, 0, 260, 28)
 NUMBER(TWICE_GROWTH, 15, 0, 40, 4)
 NUMBER(TWICE_AHEAD, 145, 70, 400, 24)
+NUMBER(TWICE_LESS, 500, 300, 900, 50)
+NUMBER(TWICE_LESS_GROWTH, 25, 0, 60, 5)
+NUMBER(TWICE_CHECKED, 14, 8, 24, 2)
 NUMBER(CAPTURE_WINS, 189, 70, 300, 20)
 NUMBER(CAPTURE_WINS_IMPROVING, 26, 0, 120, 14)
 
