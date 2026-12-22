@@ -62,8 +62,12 @@ struct Position {
   // The key after most moves, to fetch what is known about it in good time.
   Key keyAfter(Move m) const;
 
-  // Does the exchange on the target square win at least `threshold` centipawns?
-  bool exchangeAtLeast(Move m, int threshold) const;
+  // Pieces that stand alone between a king and a slider of the other side: his own are
+  // pinned, the other side's give check when they leave the line.
+  Bitboard inFrontOf(Color king) const;
+  // Does the exchange on the target square win at least `threshold` centipawns? Theirs
+  // that are known to be pinned to their king do not take.
+  bool exchangeAtLeast(Move m, int threshold, Bitboard theirPinned = 0) const;
 
   bool insufficientMaterial() const;
   // The legal move written this way, or an empty one.

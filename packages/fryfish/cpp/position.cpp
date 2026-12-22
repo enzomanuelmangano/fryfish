@@ -202,6 +202,18 @@ bool Position::isAttacked(Square s, Color by, Bitboard occ) const {
          (rook(s, occ) & colors[by] & (types[ROOK] | types[QUEEN]));
 }
 
+Bitboard Position::inFrontOf(Color c) const {
+  const Square k = king(c);
+  const Bitboard all = occupied();
+  Bitboard out = 0;
+  Bitboard snipers = colors[~c] & ((bishop(k, 0) & (types[BISHOP] | types[QUEEN])) | (rook(k, 0) & (types[ROOK] | types[QUEEN])));
+  while (snipers) {
+    const Bitboard blockers = BETWEEN[k][popLsb(snipers)] & all;
+    if (!(blockers & (blockers - 1))) out |= blockers;
+  }
+  return out;
+}
+
 void Position::refreshChecks() {
   const Square k = king(side);
   const Bitboard all = occupied(), theirs = colors[~side];
@@ -407,7 +419,7 @@ void Position::pass() {
   refreshChecks();
 }
 
-bool Position::exchangeAtLeast(Move m, int threshold) const {
+bool Position::exchangeAtLeast(Move m, int threshold, Bitboard theirPinned) const {
   if (m.isCastle()) return threshold <= 0;
   const Square from = m.from(), to = m.to();
   int gain = m.isEnPassant() ? EXCHANGE_VALUE[PAWN] : EXCHANGE_VALUE[typeOf(at(to))];
@@ -425,10 +437,15 @@ bool Position::exchangeAtLeast(Move m, int threshold) const {
   if (m.isEnPassant()) occ ^= bit(to + (side == WHITE ? -8 : 8));
   const Bitboard diagonal = types[BISHOP] | types[QUEEN], straight = types[ROOK] | types[QUEEN];
   Bitboard attackers = attackersTo(to, occ) & occ;
+  // Who is pinned takes only along the line, and stands free when the piece that pins
+  // him is the one that moves.
+  Bitboard held = 0;
+  for (theirPinned &= attackers; theirPinned;)
+    if (const Square s = popLsb(theirPinned); !(LINE[king(~side)][s] & (bit(from) | bit(to)))) held |= bit(s);
   Color turn = ~side;
 
   while (true) {
-    const Bitboard mine = attackers & colors[turn];
+    const Bitboard mine = attackers & colors[turn] & ~held;
     if (!mine) break;
     int t = PAWN;
     while (!(mine & types[t])) t++;

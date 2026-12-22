@@ -66,7 +66,14 @@ static void glances(const Position& p) {
     if (piece == NO_PIECE) continue;
     CHECK(bool(g.loose & bit(s)) == (colorOf(piece) == them && typeOf(piece) != KING && !theirs));
     CHECK(bool(g.needy & bit(s)) == (colorOf(piece) == us && theirs && !ours));
+    // Without it their king would be in check.
+    const bool alone = s != p.king(them) && p.isAttacked(p.king(them), us, p.occupied() ^ bit(s));
+    CHECK(bool(g.pinned & bit(s)) == (alone && colorOf(piece) == them) && bool(g.unveils & bit(s)) == (alone && colorOf(piece) == us));
   }
+  MoveList quiet;
+  p.generateQuiet(quiet);
+  for (Move m : quiet)
+    if (p.isLegal(m) && !m.isCastle() && !m.isPromotion()) CHECK(g.givesCheck(typeOf(p.at(m.from())), m) == p.after(m).inCheck());
 }
 
 // Every incremental field equals the one rebuilt from the FEN; every move gives check exactly when it says so.
@@ -99,14 +106,19 @@ static void exchanges() {
       {"1k1r3q/1ppn3p/p4b2/4p3/8/P2N2P1/1PP1R1BP/2K1Q3 w - - 0 1", "d3e5", -220},
       {"4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5", 100},
       {"4k3/8/4p3/3p4/4Q3/8/8/4K3 w - - 0 1", "e4d5", -850},
+      // The pawn on g2 is pinned from a8, the one on e6 by the piece that moves.
+      {"b6k/8/8/5q2/8/8/6P1/7K b - - 0 1", "f5h3", 0},
+      {"b6k/8/8/5q2/8/8/6P1/6K1 b - - 0 1", "f5h3", -950},
+      {"4k3/8/4p3/3p4/8/8/4Q3/4K3 w - - 0 1", "e2e6", 100},
   };
   for (const auto& c : cases) {
     Position p;
     p.setFen(c.fen);
     const Move m = p.parse(c.move);
     CHECK(m);
-    CHECK(p.exchangeAtLeast(m, c.value));
-    CHECK(!p.exchangeAtLeast(m, c.value + 1));
+    const Bitboard pinned = Glance(p).pinned;
+    CHECK(p.exchangeAtLeast(m, c.value, pinned));
+    CHECK(!p.exchangeAtLeast(m, c.value + 1, pinned));
   }
 }
 

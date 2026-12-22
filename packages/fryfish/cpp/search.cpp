@@ -8,6 +8,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <utility>
 
 #include "order.h"
@@ -269,14 +270,14 @@ class Worker::Picker {
     stage_ = p_.isPseudoLegal(tableMove) && (!noisyOnly || tableMove.isNoisy() || p_.inCheck()) ? TABLE : GENERATE_NOISY;
   }
 
-  // No more quiet moves.
+  // No more quiet moves, but the ones that give check.
   void skipQuiets() {
     if (skipQuiets_) return;
     skipQuiets_ = true;
     if (stage_ != REST) return;
     int kept = at_;
     for (int i = at_; i < list_.size; i++)
-      if (list_[i].isNoisy()) {
+      if (list_[i].isNoisy() || givesCheck(list_[i])) {
         list_.moves[kept] = list_[i];
         put(kept++, scores_[i] >> 8);
       }
@@ -284,6 +285,9 @@ class Worker::Picker {
   }
   // The captures handed out now win nothing, or lose something.
   bool onTheRest() const { return stage_ == REST; }
+  // What a glance at the board tells of them, and of the quiet ones.
+  bool givesCheck(Move m) const { return glance_ && glance_->givesCheck(typeOf(p_.at(m.from())), m); }
+  Bitboard theirPinned() const { return glance_ ? glance_->pinned : 0; }
 
   Move next() {
     switch (stage_) {
@@ -332,7 +336,7 @@ class Worker::Picker {
     const int quiets = list_.size;
     for (Move m : others_) list_.add(m);
     if (!list_.size) return;
-    const Glance glance(p_);
+    const Glance& glance = glance_.emplace(p_);
     for (int i = 0; i < quiets;) switch (typeOf(p_.at(list_[i].from()))) {
         case PAWN: i = rate<PAWN>(i, quiets, glance); break;
         case KNIGHT: i = rate<KNIGHT>(i, quiets, glance); break;
@@ -386,7 +390,7 @@ class Worker::Picker {
     const PieceType t = typeOf(p_.at(m.from()));
     int score = LEAVES[t][glance.danger(t, m.from(), glance.once)] + TAKES[t][takenBy(m)];
     if (glance.checks[t] >> m.to() & 1) score += CHECKS[t][glance.danger(t, m.to(), m.isCapture() ? glance.twice : glance.held(t))];
-    if (!p_.exchangeAtLeast(m, 0)) score += LOSES[t];
+    if (!p_.exchangeAtLeast(m, 0, glance.pinned)) score += LOSES[t];
     return score + (OF_CAPTURE * w_.captureHistory(p_, m) >> 6);
   }
 
@@ -410,6 +414,7 @@ class Worker::Picker {
   Stage stage_;
   MoveList list_, others_;
   int scores_[256];
+  std::optional<Glance> glance_;
   int at_ = 0;
 };
 
@@ -827,14 +832,16 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     if (best > -MATE_BOUND && p.hasPieces(p.side)) {
       const int reduced = std::max(depth - (REDUCTIONS.of(false, depth, count) >> 10) + history / HISTORY_DEPTH, 0);
       if (!noisy) {
+        // A check is never one of many: a sacrifice that mates begins with one.
+        const bool checks = picker.givesCheck(m);
         if (count >= (LATE + LATE_GROWTH * depth * depth) / 100 / (2 - improving)) picker.skipQuiets();
         if (!inCheck && reduced <= 8 && eval + QUIET_HOPE + QUIET_HOPE_GROWTH * reduced <= alpha && !isMate(alpha)) {
           picker.skipQuiets();
-          continue;
+          if (!checks) continue;
         }
-        if (depth <= 4 && history < -BAD_HISTORY * depth) continue;
-        if (reduced <= 9 && !p.exchangeAtLeast(m, -QUIET_LOSS * reduced * reduced)) continue;
-      } else if (depth <= 8 && picker.onTheRest() && !p.exchangeAtLeast(m, -NOISY_LOSS * depth)) {
+        if (!checks && depth <= 4 && history < -BAD_HISTORY * depth) continue;
+        if (reduced <= 9 && !p.exchangeAtLeast(m, -QUIET_LOSS * reduced * reduced, picker.theirPinned())) continue;
+      } else if (depth <= 8 && picker.onTheRest() && !p.exchangeAtLeast(m, -NOISY_LOSS * depth, picker.theirPinned())) {
         continue;
       }
     }
