@@ -13,7 +13,7 @@ cd packages/fryfish/tools
 
 | | |
 | --- | --- |
-| `tests/rules.cpp` | the rules of chess against published counts |
+| `tests/rules.cpp` | the rules of chess against published counts, and what a glance at the board sees |
 | `tests/engine.cpp` | network, search, levels, time limits, 60,000 damaged inputs |
 | `react-native-fryfish/tests` | the module's queue and thread, used from several threads at once |
 | `tests/answers.cpp` | fixed questions, compared with `answers.json` |
@@ -64,6 +64,16 @@ The same ruler for every version, in one table: how many positions the judge nee
 ```
 
 It can be stopped and goes on from where it was, and writes `numbers.h` at the end. Then a match against the engine before, as for any change. Run it again after a new network, whose centipawns they are in.
+
+## The order of the moves
+
+`cpp/order-numbers.h` says how much each sign (the piece leaves an attack, walks into one, gives check, goes next to the king…) makes a move likely to be the good one. It is learnt from the engine's own searches: at a few of the positions they go through every move is tried, and the numbers move until the ones that cut are the ones that looked good.
+
+```sh
+./order.sh boards.txt                                            # some thousands of positions from real games, 2 minutes on 5 threads
+```
+
+It prints how often the first move is right, and how many are tried before one is, on positions it did not learn from. Then a match, as always. Run it again after a new network.
 
 ## The levels
 

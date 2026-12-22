@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <random>
 
+#include "../cpp/order.h"
 #include "../cpp/position.h"
 
 using namespace fry;
@@ -43,6 +44,31 @@ static void perfts() {
   }
 }
 
+// What the order of the moves is read from: the same as asking square by square.
+static void glances(const Position& p) {
+  const Glance g(p);
+  const Color us = p.side, them = ~us;
+  for (Square s = 0; s < 64; s++) {
+    const Bitboard to = p.attackersTo(s, p.occupied()), ours = to & p.colors[us], theirs = to & p.colors[them];
+    const uint8_t piece = p.at(s);
+    CHECK(bool(g.once & bit(s)) == (ours != 0) && bool(g.twice & bit(s)) == (popcount(ours) > 1));
+    CHECK(bool(g.any & bit(s)) == (theirs != 0) && bool(g.pawns & bit(s)) == bool(theirs & p.types[PAWN]));
+    for (int t = PAWN; t <= KING; t++) {
+      const bool minor = t == KNIGHT || t == BISHOP;
+      bool cheaper = false;
+      for (int by = PAWN; by < t && t != KING; by++) cheaper |= !(minor && by != PAWN) && (theirs & p.types[by]);
+      CHECK(bool(g.cheaper[t] & bit(s)) == cheaper);
+      if (typeOf(piece) != NO_TYPE && colorOf(piece) == them && t != KING) {
+        const int worth = typeOf(piece) == KING ? 0 : EXCHANGE_VALUE[typeOf(piece)];
+        CHECK(bool(g.dearer[t] & bit(s)) == (worth > EXCHANGE_VALUE[t] && !(minor && typeOf(piece) <= BISHOP)));
+      }
+    }
+    if (piece == NO_PIECE) continue;
+    CHECK(bool(g.loose & bit(s)) == (colorOf(piece) == them && typeOf(piece) != KING && !theirs));
+    CHECK(bool(g.needy & bit(s)) == (colorOf(piece) == us && theirs && !ours));
+  }
+}
+
 // Every incremental field equals the one rebuilt from the FEN; every move gives check exactly when it says so.
 static void randomGames() {
   std::mt19937 random(7);
@@ -62,6 +88,7 @@ static void randomGames() {
       CHECK(q.setFen(p.fen()));
       CHECK(q.key == p.key && q.pawnKey == p.pawnKey && q.pieceKeys[0] == p.pieceKeys[0] && q.pieceKeys[1] == p.pieceKeys[1]);
       CHECK(q.checkers == p.checkers && q.pinned == p.pinned && q.enPassant == p.enPassant);
+      if (ply % 4 == 0) glances(p);
     }
   }
 }

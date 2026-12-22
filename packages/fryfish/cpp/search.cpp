@@ -10,6 +10,8 @@
 #include <new>
 #include <utility>
 
+#include "order.h"
+
 namespace fry {
 
 namespace {
@@ -197,6 +199,8 @@ class Worker {
   bool isSettled(int depth, int steady, uint64_t spent);
   int evaluate(const Position& p, int raw) const;
   void learnCorrection(const Position& p, int depth, int difference);
+  // How good the moves of a piece have been, by square, after the move made this many half moves ago.
+  const History* followsUp(int ply, int back, uint8_t piece) const { return (ply >= back ? *frames_[ply - back].continuation : learned_.none)[piece]; }
   int quietHistory(int ply, const Position& p, Move m) const;
   void learnQuiet(int ply, const Position& p, Move m, int bonus);
   History& captureHistory(const Position& p, Move m) {
@@ -205,6 +209,9 @@ class Worker {
   }
 
   void enter(int ply, const Position& next, Move m, bool null);
+#ifdef FRYFISH_RECORD
+  void record(int ply, int depth, int beta, Move tableMove);
+#endif
   void leave() {
     accumulators_.pop();
     keys_.pop_back();
@@ -248,7 +255,9 @@ class Worker {
   bool stopped_ = false;
 };
 
-// Hands out moves best first, generating them only when they are needed.
+// Hands out moves best first, generating them only when they are needed: the one the
+// table remembers, the captures that win something, then all the others in one list,
+// by how likely they look to be the good one.
 class Worker::Picker {
  public:
   Picker(Worker& worker, int ply, Move tableMove, bool noisyOnly)
@@ -256,8 +265,21 @@ class Worker::Picker {
     stage_ = p_.isPseudoLegal(tableMove) && (!noisyOnly || tableMove.isNoisy() || p_.inCheck()) ? TABLE : GENERATE_NOISY;
   }
 
-  void skipQuiets() { skipQuiets_ = true; }
-  bool onLosingCaptures() const { return stage_ == LOSING; }
+  // No more quiet moves.
+  void skipQuiets() {
+    if (skipQuiets_) return;
+    skipQuiets_ = true;
+    if (stage_ != REST) return;
+    int kept = at_;
+    for (int i = at_; i < list_.size; i++)
+      if (list_[i].isNoisy()) {
+        list_.moves[kept] = list_[i];
+        put(kept++, scores_[i] >> 8);
+      }
+    list_.size = kept;
+  }
+  // The captures handed out now win nothing, or lose something.
+  bool onTheRest() const { return stage_ == REST; }
 
   Move next() {
     switch (stage_) {
@@ -268,8 +290,7 @@ class Worker::Picker {
         p_.generateNoisy(list_);
         for (int i = 0; i < list_.size; i++) {
           const Move m = list_[i];
-          const PieceType taken = m.isEnPassant() ? PAWN : typeOf(p_.at(m.to()));
-          scores_[i] = 16 * EXCHANGE_VALUE[taken] + (m.isPromotion() ? (m.promotion() == QUEEN ? 16000 : -20000) : 0) + w_.captureHistory(p_, m) / 4;
+          put(i, 16 * EXCHANGE_VALUE[takenBy(m)] + (m.isPromotion() ? (m.promotion() == QUEEN ? 16000 : -20000) : 0) + w_.captureHistory(p_, m) / 4);
         }
         stage_ = WINNING;
         [[fallthrough]];
@@ -278,53 +299,102 @@ class Worker::Picker {
           const int score = pullBest();
           const Move m = list_[at_++];
           if (m == tableMove_) continue;
-          if (!p_.exchangeAtLeast(m, -score / 48)) {
-            losing_.add(m);
-            continue;
-          }
-          return m;
+          // Among captures only, a fair exchange is worth a look too.
+          if (p_.exchangeAtLeast(m, noisyOnly_ ? -score / 48 : 1)) return m;
+          others_.add(m);
         }
-        stage_ = KILLER;
+        if (noisyOnly_ && !p_.inCheck()) return {};
+        orderTheRest();
+        stage_ = REST;
         [[fallthrough]];
-      case KILLER:
-        stage_ = GENERATE_QUIET;
-        if (wantsQuiets() && killer_ != tableMove_ && !killer_.isNoisy() && p_.isPseudoLegal(killer_)) return killer_;
-        [[fallthrough]];
-      case GENERATE_QUIET:
-        if (wantsQuiets()) {
-          list_.size = at_ = 0;
-          p_.generateQuiet(list_);
-          for (int i = 0; i < list_.size; i++) scores_[i] = w_.quietHistory(ply_, p_, list_[i]);
-        }
-        stage_ = QUIET;
-        [[fallthrough]];
-      case QUIET:
-        while (wantsQuiets() && at_ < list_.size) {
+      case REST:
+        while (at_ < list_.size) {
           pullBest();
           const Move m = list_[at_++];
-          if (m != tableMove_ && m != killer_) return m;
+          if (m != tableMove_) return m;
         }
-        stage_ = LOSING;
-        at_ = 0;
-        [[fallthrough]];
-      case LOSING:
-        if (noisyOnly_ && !p_.inCheck()) return {};
-        return at_ < losing_.size ? losing_[at_++] : Move{};
     }
     return {};
   }
 
  private:
-  enum Stage { TABLE, GENERATE_NOISY, WINNING, KILLER, GENERATE_QUIET, QUIET, LOSING };
+  enum Stage { TABLE, GENERATE_NOISY, WINNING, REST };
 
-  bool wantsQuiets() const { return !skipQuiets_ && (!noisyOnly_ || p_.inCheck()); }
+  PieceType takenBy(Move m) const { return m.isEnPassant() ? PAWN : typeOf(p_.at(m.to())); }
+
+  void orderTheRest() {
+    list_.size = at_ = 0;
+    if (!skipQuiets_) p_.generateQuiet(list_);
+    const int quiets = list_.size;
+    for (Move m : others_) list_.add(m);
+    if (!list_.size) return;
+    const Glance glance(p_);
+    for (int i = 0; i < quiets;) switch (typeOf(p_.at(list_[i].from()))) {
+        case PAWN: i = rate<PAWN>(i, quiets, glance); break;
+        case KNIGHT: i = rate<KNIGHT>(i, quiets, glance); break;
+        case BISHOP: i = rate<BISHOP>(i, quiets, glance); break;
+        case ROOK: i = rate<ROOK>(i, quiets, glance); break;
+        case QUEEN: i = rate<QUEEN>(i, quiets, glance); break;
+        default: i = rate<KING>(i, quiets, glance); break;
+      }
+    for (int i = quiets; i < list_.size; i++) put(i, rateCapture(list_[i], glance));
+  }
+
+  // The quiet moves of the piece that makes the one at `i`: they come one after the
+  // other. Where the next piece starts.
+  template <PieceType T>
+  int rate(int i, int end, const Glance& glance) {
+    using namespace promise;
+    const Color us = p_.side;
+    const int flip = us == WHITE ? 0 : 56;
+    const Square from = list_[i].from();
+    const auto reach = [&](Square s, Bitboard occupied) { return T == PAWN ? attacks::PAWN_ATTACKS[us][s] : attacks::of(T, s, occupied); };
+    const Bitboard before = reach(from, glance.all), without = glance.all ^ bit(from), held = glance.held(T);
+    const Bitboard dearer = glance.dearer[T] & ~before, needy = glance.needy & ~bit(from);
+    const int leaves = LEAVES[T][glance.danger(T, from, glance.once)] + FROM[T][from ^ flip] + (before & glance.zone ? NEAR_KING_BEFORE[T] : 0);
+    const History* const quiet = w_.learned_.quiet[us][from];
+    const History* const one = w_.followsUp(ply_, 1, makePiece(us, T));
+    const History* const two = w_.followsUp(ply_, 2, makePiece(us, T));
+    const History* const four = w_.followsUp(ply_, 4, makePiece(us, T));
+    do {
+      const Move m = list_[i];
+      const Square to = m.to();
+      const int enters = glance.danger(T, to, held);
+      const Bitboard after = reach(to, without);
+      int score = leaves + ENTERS[T][enters] + TO[T][to ^ flip];
+      score += glance.checks[T] >> to & 1 ? CHECKS[T][enters] : 0;
+      score += after & dearer ? HITS_DEARER[T] : 0;
+      score += after & glance.loose ? HITS_LOOSE[T] : 0;
+      score += after & needy ? GUARDS[T] : 0;
+      score += after & glance.zone ? NEAR_KING[T] : 0;
+      score += (OF_QUIET * quiet[to] + OF_ONE_BACK * one[to] + OF_TWO_BACK * two[to] + OF_FOUR_BACK * four[to]) >> 6;
+      score += m == killer_ ? KILLER : 0;
+      if constexpr (T == PAWN) score += m.isPromotion() ? UNDERPROMOTES : 0;
+      if constexpr (T == KING) score += m.isCastle() ? CASTLES : 0;
+      put(i, score);
+    } while (++i < end && list_[i].from() == from);
+    return i;
+  }
+
+  // A capture that wins nothing at once.
+  int rateCapture(Move m, const Glance& glance) {
+    using namespace promise;
+    const PieceType t = typeOf(p_.at(m.from()));
+    int score = LEAVES[t][glance.danger(t, m.from(), glance.once)] + TAKES[t][takenBy(m)];
+    if (glance.checks[t] >> m.to() & 1) score += CHECKS[t][glance.danger(t, m.to(), m.isCapture() ? glance.twice : glance.held(t))];
+    if (!p_.exchangeAtLeast(m, 0)) score += LOSES[t];
+    return score + (OF_CAPTURE * w_.captureHistory(p_, m) >> 6);
+  }
+
+  // A score and where it is, in one number: keeping the highest finds both.
+  void put(int i, int score) { scores_[i] = score * 256 + 255 - i; }
   int pullBest() {
-    int best = at_;
-    for (int i = at_ + 1; i < list_.size; i++)
-      if (scores_[i] > scores_[best]) best = i;
-    std::swap(scores_[at_], scores_[best]);
-    std::swap(list_.moves[at_], list_.moves[best]);
-    return scores_[at_];
+    int best = scores_[at_];
+    for (int i = at_ + 1; i < list_.size; i++) best = std::max(best, scores_[i]);
+    const int from = 255 - (best & 255);
+    std::swap(list_.moves[at_], list_.moves[from]);
+    put(from, scores_[at_] >> 8);
+    return best >> 8;
   }
 
   Worker& w_;
@@ -334,7 +404,7 @@ class Worker::Picker {
   const bool noisyOnly_;
   bool skipQuiets_ = false;
   Stage stage_;
-  MoveList list_, losing_;
+  MoveList list_, others_;
   int scores_[256];
   int at_ = 0;
 };
@@ -577,8 +647,7 @@ void Worker::enter(int ply, const Position& next, Move m, bool null) {
 int Worker::quietHistory(int ply, const Position& p, Move m) const {
   const uint8_t piece = p.at(m.from());
   int h = 2 * learned_.quiet[p.side][m.from()][m.to()];
-  for (int back : {1, 2, 4})
-    if (ply >= back) h += (*frames_[ply - back].continuation)[piece][m.to()];
+  for (int back : {1, 2, 4}) h += followsUp(ply, back, piece)[m.to()];
   return h;
 }
 
@@ -711,6 +780,10 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
   // Nothing known here: look less deep now, and come back with a move to try first.
   if ((isPv || cutNode) && depth >= 4 && !tableMove && !excluded) depth--;
 
+#ifdef FRYFISH_RECORD
+  if (!isPv && !excluded) record(ply, depth, beta, tableMove);
+#endif
+
   // ---- The moves
   Picker picker(*this, ply, tableMove, false);
   MoveList triedQuiets, triedNoisy;
@@ -738,7 +811,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
         }
         if (depth <= 4 && history < -BAD_HISTORY * depth) continue;
         if (reduced <= 9 && !p.exchangeAtLeast(m, -QUIET_LOSS * reduced * reduced)) continue;
-      } else if (depth <= 8 && picker.onLosingCaptures() && !p.exchangeAtLeast(m, -NOISY_LOSS * depth)) {
+      } else if (depth <= 8 && picker.onTheRest() && !p.exchangeAtLeast(m, -NOISY_LOSS * depth)) {
         continue;
       }
     }
@@ -999,3 +1072,8 @@ void Engine::finish(std::vector<Move>& line, int score, Position p, std::vector<
 }
 
 }  // namespace fry
+
+// What the order of the moves is learnt from: only in the build that learns it.
+#ifdef FRYFISH_RECORD
+#include "../tools/record.h"
+#endif

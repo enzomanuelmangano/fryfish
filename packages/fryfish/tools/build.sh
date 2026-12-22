@@ -31,6 +31,7 @@ if [ -f "$core/network-weights.cpp" ]; then
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" uci.cpp -o "$out/uci"
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" selfplay.cpp -o "$out/selfplay"
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" ladder.cpp -o "$out/ladder"
+  ${CXX:-clang++} "${flags[@]}" "${net[@]}" -DFRYFISH_RECORD order.cpp -o "$out/order"
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" ../tests/engine.cpp -o "$out/engine"
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" ../tests/answers.cpp -o "$out/answers"
   ${CXX:-clang++} "${flags[@]}" "${net[@]}" ../tests/puzzles.cpp -o "$out/puzzles"
