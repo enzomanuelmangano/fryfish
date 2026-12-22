@@ -1,8 +1,10 @@
-// How good are its answers, at the limits an app asks with? Three questions, each
+// How good are its answers, at the limits an app asks with? Four questions, each
 // judged by a stronger engine that runs on this computer only:
 //   advice   how much winning chance its best move throws away
 //   lines    is what a line shows true: material it wins, mates, moves of both sides
 //   bar      how far its score is from the judge's
+//   moves    how far it is from the judge on what a move of a game costs: the score
+//            before it less the one after, each position asked on its own
 //
 //   exam ask   OUT POSITIONS ENGINE LINES NODES MS [THREADS]   its answers to every position
 //   exam judge CACHE JUDGE NODES THREADS WHAT ANSWERS...       asks the judge what is missing
@@ -10,7 +12,8 @@
 //
 // POSITIONS has a FEN on each line. The judge's answers stay in CACHE and are never
 // asked again. WHAT is any of: advice, others (the second and third lines too),
-// tails (the board after 7 and 14 half moves of a line).
+// tails (the board after 7 and 14 half moves of a line); or moves, for POSITIONS
+// that follow each other in games: the other files are then held against the first.
 #include <signal.h>
 
 #include <algorithm>
@@ -41,6 +44,10 @@ int movesToMate(int s) { return s > 0 ? MATE - s : -(MATE + s); }
 
 // The chance of winning people know from Lichess, from 0 to 100.
 double chance(int score) { return 100 / (1 + std::exp(-0.00368208 * std::clamp(score, -2000, 2000))); }
+
+// The same between two players who punish everything: a pawn more is worth twice as
+// much. It is on such a curve that the moves of a game are marked.
+double strictChance(int score) { return 100 / (1 + std::exp(-std::clamp(score, -2000, 2000) / 130.0)); }
 
 // fen | nodes | score moves | score moves ...
 std::string write(const Answer& a) {
@@ -190,6 +197,7 @@ std::set<std::string> questions(const std::vector<Answer>& answers, const Judge&
   std::set<std::string> keys;
   for (const Answer& a : answers) {
     if (a.lines.empty()) continue;
+    if (what == "moves") keys.insert(a.fen);
     if (what.find("advice") != what.npos || what.find("others") != what.npos) {
       keys.insert(a.fen);
       const Seen* best = judge.find(a.fen);
@@ -210,7 +218,42 @@ std::set<std::string> questions(const std::vector<Answer>& answers, const Judge&
   return keys;
 }
 
+// Whether the second board is the first after one move.
+bool follows(const std::string& before, const std::string& after) {
+  Position p, q;
+  if (!p.setFen(before) || !q.setFen(after)) return false;
+  MoveList legal;
+  p.generateLegal(legal);
+  return std::any_of(legal.begin(), legal.end(), [&](Move m) { return p.after(m).key == q.key; });
+}
+
+// What each move of a game costs, where the judge gives neither side more than nine chances in ten.
+int tellMoves(const Judge& judge, int count, char** files) {
+  std::printf("%-28s %6s %8s | %14s %7s | %16s | %s\n", "", "moves", "nodes", "cost is off by", ">10", "than the first", "a score is off by");
+  std::map<std::string, double> first;
+  for (int f = 0; f < count; f++) {
+    const auto answers = readAll(files[f]);
+    Share off, ten, bar, nodes, less;
+    for (size_t i = 0; i + 1 < answers.size(); i++) {
+      const Answer &a = answers[i], &b = answers[i + 1];
+      const Seen *before = judge.find(a.fen), *after = judge.find(b.fen);
+      if (a.lines.empty() || b.lines.empty() || !before || !after || !follows(a.fen, b.fen)) continue;
+      const double was = strictChance(before->score);
+      if (was < 10 || was > 90) continue;
+      const auto cost = [](int one, int other) { return strictChance(one) - (100 - strictChance(other)); };
+      const double error = std::abs(cost(a.lines[0].score, b.lines[0].score) - cost(before->score, after->score));
+      off.add(error), ten.add(100 * (error > 10)), nodes.add(double(a.nodes)), bar.add(std::abs(strictChance(a.lines[0].score) - was));
+      if (!f) first[a.fen] = error;
+      else if (const auto it = first.find(a.fen); it != first.end()) less.add(error - it->second);
+    }
+    const char* name = std::strrchr(files[f], '/') ? std::strrchr(files[f], '/') + 1 : files[f];
+    std::printf("%-28s %6d %8.0f | %6.2f ±%.2f %6.1f%% | %+7.3f ±%.3f | %6.2f ±%.2f\n", name, off.count, nodes.mean(), off.mean(), off.error(), ten.mean(), less.mean(), less.error(), bar.mean(), bar.error());
+  }
+  return 0;
+}
+
 int tell(const Judge& judge, const std::string& what, int count, char** files) {
+  if (what == "moves") return tellMoves(judge, count, files);
   const bool others = what.find("others") != what.npos, tails = what.find("tails") != what.npos;
   std::printf("%-28s %5s %8s | %7s %6s %6s | %6s %7s %7s | %s\n", "", "asked", "nodes", "lost", ">5%", ">10%", "bar", "in 10", "mates", "says it wins material: true / said");
   for (int f = 0; f < count; f++) {

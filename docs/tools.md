@@ -40,10 +40,12 @@ One change at a time, against a build kept from before it: quality up at the sam
 ../build/exam ask new.txt boards.txt new/uci 2 600000 0          # its answers: lines, positions, milliseconds (0: no limit)
 ../build/exam judge seen.txt <judge> 4000000 4 advice new.txt    # a stronger engine looks at what it has not seen yet
 ../build/exam tell seen.txt advice new.txt old.txt               # advice, bar, mates and what the lines promise
+../build/exam tell seen.txt moves old.txt new.txt                # what each move of a game costs, the others held against the first
 ```
 
 - `duel` plays the same openings with both colours and empties the memory before each move, as a module that is asked one question at a time does. 3,000 games see 10 points, 12,000 see 5.
 - **A gain at 8,000 positions is a guess for 400,000.** Keep nothing before a match at 40,000 or more, and the exam at the limits of a real app.
+- `moves` is for boards that follow each other in games, one part of a game after the other: how far the engine is from the judge on the score before a move less the one after, which is all a review of a game says. 2,400 moves see a difference of 0.15 points on an error of about 4, in a few minutes where games take hours. The judge looks with the same word: `exam judge … moves …`.
 - `energy` reads what macOS counts for the engine's process: it stays right within 2% while other programs run. It asks the fixed boards of `tests/questions.txt` at the limits of a real app.
 - The judge's answers stay in their file and are never asked twice, so a second engine costs only the moves where it differs.
 - `setoption name Explain value false`: every position is spent, no answer ends early. `duel` plays so, to compare at equal positions.
