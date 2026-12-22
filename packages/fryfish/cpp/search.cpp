@@ -95,12 +95,12 @@ TranspositionTable::Entry* TranspositionTable::probe(Key key, bool& hit) {
   Entry* worst = c.entries;
   int worstWorth = 1 << 20;
   for (Entry& e : c.entries) {
-    if (e.key == tag && e.bound() != NONE) {
+    if (e.key == tag && e.ageBound) {
       hit = true;
       return &e;
     }
     const int staleness = (age_ - (e.ageBound >> 3)) & 31;
-    const int worth = e.bound() == NONE ? -1000 : e.depth - 4 * staleness;
+    const int worth = !e.ageBound ? -1000 : e.bound() == NONE ? -500 : e.depth - 4 * staleness;
     if (worth < worstWorth) {
       worstWorth = worth;
       worst = &e;
@@ -520,14 +520,14 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     } else {
       raw = hit && known.eval != NO_EVAL ? known.eval : accumulators_.evaluate(p);
       eval = evaluate(p, raw);
+      // Many of these positions end right here, and come back: keep what the
+      // network said.
+      if (!hit) table_.store(entry, p.key, Move{}, 0, raw, 0, TranspositionTable::NONE, false);
     }
   }
   f.eval = eval;
   int better = eval;  // the glance, improved by a search result when one applies
-  if (hit && !inCheck) {
-    const auto bound = known.bound();
-    if (bound == TranspositionTable::EXACT || (bound == TranspositionTable::LOWER ? tableScore > eval : tableScore < eval)) better = tableScore;
-  }
+  if (hit && !inCheck && known.bound() & (tableScore > eval ? TranspositionTable::LOWER : TranspositionTable::UPPER)) better = tableScore;
   const bool improving = !inCheck && ((ply >= 2 && frames_[ply - 2].eval != NO_EVAL)   ? eval > frames_[ply - 2].eval
                                       : (ply >= 4 && frames_[ply - 4].eval != NO_EVAL) ? eval > frames_[ply - 4].eval
                                                                                        : true);
@@ -736,10 +736,7 @@ int Worker::quiesce(int ply, int alpha, int beta) {
   if (!inCheck) {
     raw = hit && known.eval != NO_EVAL ? known.eval : accumulators_.evaluate(p);
     best = evaluate(p, raw);
-    if (hit) {
-      const auto bound = known.bound();
-      if (bound == TranspositionTable::EXACT || (bound == TranspositionTable::LOWER ? tableScore > best : tableScore < best)) best = tableScore;
-    }
+    if (hit && known.bound() & (tableScore > best ? TranspositionTable::LOWER : TranspositionTable::UPPER)) best = tableScore;
     if (best >= beta) {
       if (!hit) table_.store(entry, p.key, Move{}, toTable(best, ply), raw, 0, TranspositionTable::LOWER, false);
       return best;
