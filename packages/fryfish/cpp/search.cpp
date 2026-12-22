@@ -418,7 +418,7 @@ class Worker::Picker {
   int at_ = 0;
 };
 
-void Worker::start(const Position& root, const std::vector<Key>& played, const Limits& limits) {
+FRYFISH_SMALL void Worker::start(const Position& root, const std::vector<Key>& played, const Limits& limits) {
   limits_ = limits;
   started_ = std::chrono::steady_clock::now();
   nodes_ = 0;
@@ -444,7 +444,7 @@ void Worker::start(const Position& root, const std::vector<Key>& played, const L
   result = {};
 }
 
-void Worker::run() {
+FRYFISH_SMALL void Worker::run() {
   if (roots_.empty()) return;
   const size_t lines = std::min(size_t(std::max(limits_.lines, 1)), roots_.size());
   rootRaw_ = frames_[0].position.inCheck() ? NO_EVAL : accumulators_.evaluate(frames_[0].position);
@@ -487,7 +487,7 @@ void Worker::run() {
 // best move has stood, the calmer the scores, the clearer the choice and the more
 // decided the game, the smaller the part of the budget that is enough. The
 // numbers come from thousands of positions followed to the end of the budget.
-bool Worker::isSettled(int depth, int steady, uint64_t spent) {
+FRYFISH_SMALL bool Worker::isSettled(int depth, int steady, uint64_t spent) {
   const RootMove& best = roots_[0];
   const size_t lines = std::min(size_t(std::max(limits_.lines, 1)), roots_.size());
   int swing = 0;
@@ -510,7 +510,7 @@ bool Worker::isSettled(int depth, int steady, uint64_t spent) {
 // between two answers, where such errors add up. The score of a line goes a
 // quarter of the way towards what each new depth says, and is never far from the
 // last one: what was found late is told. A mate is not an opinion.
-void Worker::weigh() {
+FRYFISH_SMALL void Worker::weigh() {
   weighed_.resize(std::min(size_t(std::max(limits_.lines, 1)), roots_.size()), 64 * INFINITE_SCORE);
   for (size_t i = 0; i < weighed_.size(); i++) {
     const int score = 64 * roots_[i].score, before = weighed_[i];
@@ -524,7 +524,7 @@ void Worker::weigh() {
 // before; a move that is not only has to be shown worse. When fewer moves pass
 // than the lines asked for, the floor goes down and the others are seen again.
 // Whether every line is of this depth, even when it was stopped after that.
-bool Worker::searchRoot(int depth) {
+FRYFISH_SMALL bool Worker::searchRoot(int depth) {
   const Position& p = frames_[0].position;
   const size_t lines = std::min(size_t(std::max(limits_.lines, 1)), roots_.size());
   const std::vector<RootMove> before(roots_.begin(), roots_.begin() + long(lines));
@@ -602,7 +602,7 @@ bool Worker::searchRoot(int depth) {
 // The exact score of a root move, already made on the board, and its line; or
 // false when it is not above `floor`. It looks near the last score first: a
 // narrow window is quick, and is widened on the side where it was wrong.
-bool Worker::lookAt(RootMove& root, int depth, int floor) {
+FRYFISH_SMALL bool Worker::lookAt(RootMove& root, int depth, int floor) {
   const int guess = std::max(root.score, floor);
   int window = WINDOW, reduced = 0, alpha = floor, beta = INFINITE_SCORE;
   if (depth >= 4 && guess != -INFINITE_SCORE && !isMate(guess)) alpha = std::max(guess - window, floor), beta = guess + window;
@@ -1015,7 +1015,7 @@ int Worker::quiesce(int ply, int alpha, int beta) {
 
 // ---------------------------------------------------------------------------
 
-Engine::Engine(size_t megabytes) : table_(megabytes), worker_(std::make_unique<Worker>(*this)) {
+FRYFISH_SMALL Engine::Engine(size_t megabytes) : table_(megabytes), worker_(std::make_unique<Worker>(*this)) {
   attacks::init();
   static std::once_flag once;
   std::call_once(once, [] { REDUCTIONS.fill(); });
@@ -1038,7 +1038,7 @@ void Engine::clear(uint64_t nodes) {
   worker_->clear();
 }
 
-Result Engine::search(const Position& root, const std::vector<Key>& played, const Limits& limits) {
+FRYFISH_SMALL Result Engine::search(const Position& root, const std::vector<Key>& played, const Limits& limits) {
   if (table_.isEmpty()) table_.clear(~0ULL);
   table_.nextSearch();
   Limits main = limits, rest = limits;
@@ -1071,7 +1071,7 @@ Result Engine::search(const Position& root, const std::vector<Key>& played, cons
 // A line can stop before it says how the position ends: a mate, because nothing
 // on the way was in doubt, or any other after a shallow search. What is missing
 // is looked for from its last position. A mate goes on to the end.
-void Engine::finish(std::vector<Move>& line, int score, Position p, std::vector<Key> keys, Limits& left, Result& result) {
+FRYFISH_SMALL void Engine::finish(std::vector<Move>& line, int score, Position p, std::vector<Key> keys, Limits& left, Result& result) {
   const bool mates = isMate(score);
   const size_t length = mates ? size_t(MATE_SCORE - std::abs(score)) : LINE_LENGTH;
   const int64_t time = left.hardMs;

@@ -3,6 +3,13 @@
 #include <cstdint>
 #include <string>
 
+// In front of what runs once a question or once a depth: built small, not fast.
+#ifdef __clang__
+#define FRYFISH_SMALL __attribute__((minsize))
+#else
+#define FRYFISH_SMALL __attribute__((cold))
+#endif
+
 namespace fry {
 
 using Bitboard = uint64_t;

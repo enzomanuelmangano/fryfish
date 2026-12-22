@@ -89,7 +89,7 @@ void Position::remove(Square s) {
   else pieceKeys[c] ^= k;
 }
 
-bool Position::setFen(std::string_view text) {
+FRYFISH_SMALL bool Position::setFen(std::string_view text) {
   std::memset(this, 0, sizeof *this);
   std::memset(board, NO_PIECE, sizeof board);
   enPassant = NO_SQUARE;
@@ -160,7 +160,7 @@ bool Position::setFen(std::string_view text) {
   return true;
 }
 
-std::string Position::fen() const {
+FRYFISH_SMALL std::string Position::fen() const {
   std::string out;
   for (int r = 7; r >= 0; r--) {
     int empty = 0;
@@ -469,7 +469,7 @@ bool Position::insufficientMaterial() const {
   return !types[KNIGHT] && (!(types[BISHOP] & LIGHT_SQUARES) || !(types[BISHOP] & ~LIGHT_SQUARES));
 }
 
-Move Position::parse(std::string_view text) const {
+FRYFISH_SMALL Move Position::parse(std::string_view text) const {
   MoveList list;
   generateLegal(list);
   for (Move m : list)
