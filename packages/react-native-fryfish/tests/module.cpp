@@ -101,9 +101,10 @@ static void stopIsForNow() {
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   engine.stop();
   auto next = engine.analyze(START, {}, AnalysisLimits{1, 60000, 60000, {}, {}});
-  cut->wait(), next->wait();
+  auto undisturbed = engine.analyze(START, {}, AnalysisLimits{1, 60000, 60000, {}, {}});
+  cut->wait(), next->wait(), undisturbed->wait();
   CHECK(cut->value.nodes < 1e9 && !cut->value.lines.empty());
-  CHECK(next->value.nodes >= 59000);
+  CHECK(next->value.nodes > 10000 && next->value.nodes == undisturbed->value.nodes);
 }
 
 // Where the thread works changes when the answer comes, not what it says.
