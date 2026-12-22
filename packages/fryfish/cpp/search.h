@@ -22,9 +22,10 @@ struct Limits {
   uint64_t seed = 0;
   // How many of the best moves get a line of their own. One plays, more explain.
   int lines = 1;
-  // The lines will be read to their end: a small part of the nodes is kept for
-  // the ones that stop early.
-  bool whole = false;
+  // Someone will read the answer: the search ends as soon as more of it would
+  // only say the same, and a small part of the nodes is kept for lines that
+  // stop too early.
+  bool explain = false;
   // A mate in this many half moves is all that is looked for.
   int mate = 0;
 };

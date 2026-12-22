@@ -56,6 +56,9 @@ int main(int argc, char** argv) {
   uint64_t seed = std::random_device{}();
   int lines = 1;
   bool fresh = true;
+  // Answers as an analysis does. Without it every node asked for is spent, as a
+  // match at equal nodes wants.
+  bool explain = true;
   // Not std::thread, whose stack is as small as the system likes: 128 KB with
   // musl, and a deep endgame overflows it.
   std::optional<Thread> searching;
@@ -73,13 +76,14 @@ int main(int argc, char** argv) {
     if (word == "uci") {
       std::cout << "id name Fryfish\nid author Reactiive\noption name Hash type spin default 16 min 1 max 1024\n"
                    // How a level plays: careless, blur, nodes (cpp/player.h).
-                   "option name Style type string default\nuciok" << std::endl;
+                   "option name Style type string default\noption name Explain type check default true\nuciok" << std::endl;
     } else if (word == "isready") {
       std::cout << "readyok" << std::endl;
     } else if (word == "setoption") {
       std::string name;
       in >> word >> name >> word;
       if (name == "MultiPV") in >> lines;
+      if (name == "Explain") in >> word, explain = word == "true";
       Style s;
       if (name == "Style") {
         if (in >> s.careless >> s.blur >> s.nodes) style = s;
@@ -115,7 +119,7 @@ int main(int argc, char** argv) {
       }
       Limits limits;
       limits.lines = lines;
-      limits.whole = true;
+      limits.explain = explain;
       int64_t time[2] = {-1, -1}, increment[2] = {0, 0};
       while (in >> word) {
         int64_t v = 0;
@@ -130,6 +134,7 @@ int main(int argc, char** argv) {
       }
       if (time[position.side] >= 0) {
         const int64_t left = std::max<int64_t>(time[position.side] - 30, 1), inc = increment[position.side];
+        limits.explain = false;
         limits.softMs = std::min(left / 30 + inc * 3 / 5, left / 2);
         limits.hardMs = std::min(left / 8 + inc, left * 7 / 10) + 1;
       }

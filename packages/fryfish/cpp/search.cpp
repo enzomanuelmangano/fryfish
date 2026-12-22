@@ -8,6 +8,7 @@
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <utility>
 
 namespace fry {
 
@@ -42,6 +43,10 @@ struct Reductions {
 };
 // Filled by the first engine, not when the app is loaded.
 Reductions REDUCTIONS;
+
+// What a score is worth, from -1000 to 1000: 50 centipawns matter in a level game
+// and not in a won one. Whole numbers only, so every device agrees.
+int worth(int score) { return 1000 * score / (400 + std::abs(score)); }
 
 // A counter that learns: it moves towards ±LIMIT and never passes it.
 template <int LIMIT>
@@ -167,6 +172,7 @@ class Worker {
   bool isDraw(const Position& p, int ply) const;
   bool hasLegalMove(const Position& p) const;
   bool outOfBudget();
+  bool isSettled(int depth, int steady, uint64_t spent);
   int evaluate(const Position& p, int raw) const;
   void learnCorrection(const Position& p, int depth, int difference);
   int quietHistory(int ply, const Position& p, Move m) const;
@@ -211,6 +217,7 @@ class Worker {
     std::vector<Move> line;
   };
   std::vector<RootMove> roots_;
+  std::vector<int> worths_[2];  // of the lines, one depth ago and two
   int rootRaw_ = NO_EVAL;  // the network's opinion of the position asked about
   Limits limits_;
   std::chrono::steady_clock::time_point started_;
@@ -329,6 +336,7 @@ void Worker::start(const Position& root, const std::vector<Key>& played, const L
   MoveList legal;
   root.generateLegal(legal);
   roots_.clear();
+  for (auto& w : worths_) w.clear();
   for (Move m : legal) roots_.push_back({m, -INFINITE_SCORE, 0, {}});
   result = {};
 }
@@ -348,11 +356,12 @@ void Worker::run() {
 
     const RootMove& best = roots_[0];
     if (limits_.mate && isMate(best.score) && MATE_SCORE - std::abs(best.score) <= limits_.mate) break;
-    steady = best.move == lastBest ? std::min(steady + 1, 8) : 0;
+    steady = best.move == lastBest ? steady + 1 : 0;
     lastBest = best.move;
+    if (limits_.explain && isSettled(depth, steady, nodes_ - before)) break;
     // A best move that took most of the effort, and has not changed, is settled.
     const double effort = double(best.nodes) / double(std::max<uint64_t>(nodes_ - before, 1));
-    const double patience = (1.75 - effort) * (1.2 - 0.05 * steady);
+    const double patience = (1.75 - effort) * (1.2 - 0.05 * std::min(steady, 8));
     if (double(nodes_) >= double(limits_.softNodes) * patience) break;
     if (limits_.softMs != INT64_MAX && double(elapsed()) >= double(limits_.softMs) * patience) break;
     // Nothing to choose: a player saves the time. Someone who asked what the
@@ -368,6 +377,28 @@ void Worker::run() {
     if (!roots_[i].line.empty()) result.others.push_back({roots_[i].line, roots_[i].score});
   result.nodes = nodes_;
   result.ms = elapsed();
+}
+
+// Whether the rest of the budget would only say the same again. The longer the
+// best move has stood, the calmer the scores, the clearer the choice and the more
+// decided the game, the smaller the part of the budget that is enough. The
+// numbers come from thousands of positions followed to the end of the budget.
+bool Worker::isSettled(int depth, int steady, uint64_t spent) {
+  const RootMove& best = roots_[0];
+  const size_t lines = std::min(size_t(std::max(limits_.lines, 1)), roots_.size());
+  int swing = 0;
+  std::vector<int> now;
+  for (size_t i = 0; i < lines; i++) {
+    now.push_back(worth(roots_[i].score));
+    for (const auto& before : worths_)
+      if (i < before.size()) swing = std::max(swing, std::abs(now[i] - before[i]));
+  }
+  worths_[1] = std::exchange(worths_[0], std::move(now));
+  // A mate can still turn out to be shorter.
+  if (isMate(best.score) && depth < MATE_SCORE - std::abs(best.score) + 10) return false;
+  int percent = 120 - 6 * std::min(steady, 10) + std::min(swing, 100) / 3 - std::max(std::abs(worths_[0][0]) - 650, 0) / 6;
+  percent -= lines > 1 ? std::min(worths_[0][0] - worths_[0][1], 300) / 5 : int(35 * best.nodes / std::max<uint64_t>(spent, 1));
+  return depth > 3 && nodes_ >= limits_.hardNodes / 100 * uint64_t(std::clamp(percent, 20, 85));
 }
 
 // One depth, for all the lines asked for together. A move has a line when it is
@@ -875,8 +906,9 @@ Result Engine::search(const Position& root, const std::vector<Key>& played, cons
   if (table_.isEmpty()) table_.clear(~0ULL);
   table_.nextSearch();
   Limits main = limits, rest = limits;
-  if (limits.whole) {
+  if (limits.explain) {
     rest.lines = 1;
+    rest.explain = false;
     rest.hardNodes = std::min(limits.hardNodes / 32, FINISH_NODES);
     if (limits.hardNodes != ~0ULL) main.hardNodes -= rest.hardNodes;
     if (limits.hardMs != INT64_MAX) main.hardMs -= limits.hardMs / 32;
@@ -884,7 +916,7 @@ Result Engine::search(const Position& root, const std::vector<Key>& played, cons
   worker_->start(root, played, main);
   worker_->run();
   Result result = std::move(worker_->result);
-  if (!limits.whole || result.line.empty()) return result;
+  if (!limits.explain || result.line.empty()) return result;
 
   finish(result.line, result.score, root, played, rest, result);
   for (Line& line : result.others) finish(line.moves, line.score, root, played, rest, result);

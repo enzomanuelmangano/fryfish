@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
   for (int t = 0; t < std::atoi(set["threads"].c_str()); t++)
     pool.emplace_back([&] {
       Player one(argv[1]), two(argv[2]);
-      for (Player* u : {&one, &two}) u->engine.say("setoption name MultiPV value " + set["lines"]);
+      for (Player* u : {&one, &two}) u->engine.say("setoption name MultiPV value " + set["lines"] + "\nsetoption name Explain value false");
       const std::string hows[2] = {"nodes " + set["nodes"], "nodes " + set["oldnodes"]};
       for (int i; !over && (i = next++) < pairs;) {
         const std::string& opening = openings[size_t(i + skip) % openings.size()];

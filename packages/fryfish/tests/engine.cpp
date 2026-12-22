@@ -289,6 +289,54 @@ static void onlyMove() {
   CHECK(read.best().uci() == "g8h8" && read.depth > 8 && read.score > 0);
 }
 
+// An analysis ends when more of it would only say the same: at the same place
+// every time, and soon when there is nothing to choose.
+static void settled() {
+  Player player;
+  Limits limits;
+  limits.hardNodes = 400000;
+  const auto ask = [&](const char* fen) {
+    player.engine().clear();
+    return player.analyse(game(fen), limits);
+  };
+  const char* takeBack = "4k3/pppq1ppp/8/8/8/8/PPP2PPP/3RK3 w - - 0 1";
+  const Result a = ask(takeBack), b = ask(takeBack);
+  CHECK(a.best().uci() == "d1d7" && a.nodes < 250000);
+  CHECK(a.nodes == b.nodes && a.score == b.score && a.line == b.line);
+  CHECK(ask(Position::START).nodes <= 400000);
+}
+
+// A mate is shown to its last move, and any other line far enough to say what it wins.
+static void wholeLines() {
+  Player player;
+  Limits limits;
+  limits.lines = 2;
+  limits.hardNodes = 300000;
+  int mates = 0;
+  for (const char* fen : {"6k1/5ppp/8/8/8/8/5PPP/3RR1K1 w - - 0 1", "r5rk/5p1p/5R2/4B3/8/8/7P/7K w - - 0 1", "8/8/8/4k3/8/8/8/3QK3 w - - 0 1", "8/8/8/8/3k4/8/r6r/4K3 b - - 0 1", "4k3/pppq1ppp/8/8/8/8/PPP2PPP/3RK3 w - - 0 1", "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"}) {
+    const Game g = game(fen);
+    const Result r = player.analyse(g, limits);
+    std::vector<Line> all = {{r.line, r.score}};
+    all.insert(all.end(), r.others.begin(), r.others.end());
+    for (const Line& line : all) {
+      Position p = g.position;
+      for (Move m : line.moves) {
+        CHECK(p.isPseudoLegal(m) && p.isLegal(m));
+        p = p.after(m);
+      }
+      MoveList legal;
+      p.generateLegal(legal);
+      if (!isMate(line.score)) {
+        CHECK(line.moves.size() >= 14 || !legal.size || p.insufficientMaterial());
+        continue;
+      }
+      mates++;
+      CHECK(!legal.size && p.inCheck() && int(line.moves.size()) == MATE_SCORE - std::abs(line.score));
+    }
+  }
+  CHECK(mates >= 6);
+}
+
 int main() {
   attacks::init();
   runningSums();
@@ -305,6 +353,8 @@ int main() {
   cannotOverflow();
   anyInput();
   onlyMove();
+  settled();
+  wholeLines();
   std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
   return failures ? 1 : 0;
 }

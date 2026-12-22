@@ -50,7 +50,7 @@ class Player {
   Choice choose(const Game& game, const Style& style, uint64_t seed, int64_t hardMs);
   // What he really thinks, held back by nothing.
   Result analyse(const Game& game, Limits limits) {
-    limits.whole = true;
+    limits.explain = true;
     return engine_.search(game.position, game.played, limits);
   }
 
