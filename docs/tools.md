@@ -30,6 +30,24 @@ All 6 million puzzles of Lichess: the `all puzzles` workflow, by hand. 0.1.0-bet
 | --- | --- | --- | --- | --- | --- | --- |
 | Solved | 99.9% | 99.7% | 98.9% | 95.0% | 83.1% | 56.2% |
 
+## Is a change worth it
+
+One change at a time, against a build kept from before it: quality up at the same energy, or energy down at the same quality.
+
+```sh
+../build/duel new/uci old/uci openings.txt low=0 high=8          # stronger? stops when it is sure enough
+../build/energy new/uci ../tests/questions.txt 3                 # energy, processor time and positions for each kind of question
+../build/exam ask new.txt boards.txt new/uci 2 600000 0          # its answers: lines, positions, milliseconds (0: no limit)
+../build/exam judge seen.txt <judge> 4000000 4 advice new.txt    # a stronger engine looks at what it has not seen yet
+../build/exam tell seen.txt advice new.txt old.txt               # advice, bar, mates and what the lines promise
+```
+
+- `duel` plays the same openings with both colours and empties the memory before each move, as a module that is asked one question at a time does. 3,000 games see 10 points, 12,000 see 5.
+- `energy` reads what macOS counts for the engine's process: it stays right within 2% while other programs run. It asks the fixed boards of `tests/questions.txt` at the limits of a real app.
+- The judge's answers stay in their file and are never asked twice, so a second engine costs only the moves where it differs.
+- `setoption name Explain value false`: every position is spent, no answer ends early. `duel` plays so, to compare at equal positions.
+- `taskpolicy -b` in front of a command keeps it on the slow cores, as `background` does in the module.
+
 ## The levels
 
 ```sh
