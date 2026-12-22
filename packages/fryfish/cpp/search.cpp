@@ -698,6 +698,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     if (m == excluded) continue;
     if (!p.isLegal(m)) continue;
     count++;
+    table_.prefetch(p.keyAfter(m));
 
     const bool noisy = m.isNoisy();
     const int history = noisy ? int(captureHistory(p, m)) : quietHistory(ply, p, m);
@@ -849,6 +850,7 @@ int Worker::quiesce(int ply, int alpha, int beta) {
   while (const Move m = picker.next()) {
     if (!p.isLegal(m)) continue;
     count++;
+    table_.prefetch(p.keyAfter(m));
     if (best > -MATE_BOUND) {
       if (inCheck && !m.isNoisy()) {
         picker.skipQuiets();  // one quiet way out is enough to know it is not mate

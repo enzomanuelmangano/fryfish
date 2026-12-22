@@ -50,6 +50,8 @@ struct Position {
   bool isLegal(Move m) const;
 
   Position after(Move m) const;
+  // The key after most moves, to fetch what is known about it in good time.
+  Key keyAfter(Move m) const;
   Position afterNull() const;
 
   // Does the exchange on the target square win at least `threshold` centipawns?

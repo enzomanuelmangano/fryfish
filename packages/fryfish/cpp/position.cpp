@@ -349,6 +349,14 @@ bool Position::isPseudoLegal(Move m) const {
   return of(typeOf(piece), m.from(), occupied()) & goal & bit(m.to());
 }
 
+Key Position::keyAfter(Move m) const {
+  const uint8_t piece = at(m.from()), taken = at(m.to());
+  Key k = key ^ ZOBRIST.side ^ ZOBRIST.piece[piece][m.from()] ^ ZOBRIST.piece[piece][m.to()];
+  if (taken != NO_PIECE) k ^= ZOBRIST.piece[taken][m.to()];
+  if (enPassant != NO_SQUARE) k ^= ZOBRIST.enPassant[fileOf(enPassant)];
+  return k;
+}
+
 Position Position::after(Move m) const {
   Position p = *this;
   const Color us = side;
