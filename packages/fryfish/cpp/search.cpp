@@ -15,6 +15,10 @@ namespace {
 
 constexpr int NO_EVAL = INFINITE_SCORE;
 constexpr int DRAW = 0;
+// How long a line has to be, in half moves, and what can be spent on the ones
+// that are not: see `Engine::finish`.
+constexpr size_t LINE_LENGTH = 14;
+constexpr uint64_t FINISH_NODES = 16000;
 
 // Mate scores count from the root in the search and from the node in the table.
 int toTable(int score, int ply) {
@@ -134,6 +138,8 @@ class Worker {
 
   void start(const Position& root, const std::vector<Key>& played, const Limits& limits);
   void run();
+  // Whether the game is over, `ply` half moves into a line.
+  bool isOver(int ply) const { return roots_.empty() || isDraw(frames_[0].position, ply); }
 
   Result result;
 
@@ -341,6 +347,7 @@ void Worker::run() {
     result.depth = depth;
 
     const RootMove& best = roots_[0];
+    if (limits_.mate && isMate(best.score) && MATE_SCORE - std::abs(best.score) <= limits_.mate) break;
     steady = best.move == lastBest ? std::min(steady + 1, 8) : 0;
     lastBest = best.move;
     // A best move that took most of the effort, and has not changed, is settled.
@@ -867,9 +874,50 @@ void Engine::clear(uint64_t nodes) {
 Result Engine::search(const Position& root, const std::vector<Key>& played, const Limits& limits) {
   if (table_.isEmpty()) table_.clear(~0ULL);
   table_.nextSearch();
-  worker_->start(root, played, limits);
+  Limits main = limits, rest = limits;
+  if (limits.whole) {
+    rest.lines = 1;
+    rest.hardNodes = std::min(limits.hardNodes / 32, FINISH_NODES);
+    if (limits.hardNodes != ~0ULL) main.hardNodes -= rest.hardNodes;
+    if (limits.hardMs != INT64_MAX) main.hardMs -= limits.hardMs / 32;
+  }
+  worker_->start(root, played, main);
   worker_->run();
-  return std::move(worker_->result);
+  Result result = std::move(worker_->result);
+  if (!limits.whole || result.line.empty()) return result;
+
+  finish(result.line, result.score, root, played, rest, result);
+  for (Line& line : result.others) finish(line.moves, line.score, root, played, rest, result);
+  return result;
+}
+
+// A line can stop before it says how the position ends: a mate, because nothing
+// on the way was in doubt, or any other after a shallow search. What is missing
+// is looked for from its last position. A mate goes on to the end.
+void Engine::finish(std::vector<Move>& line, int score, Position p, std::vector<Key> keys, Limits& left, Result& result) {
+  const bool mates = isMate(score);
+  const size_t length = mates ? size_t(MATE_SCORE - std::abs(score)) : LINE_LENGTH;
+  const int64_t time = left.hardMs;
+  const auto follow = [&](const std::vector<Move>& moves) {
+    for (Move m : moves) keys.push_back(p.key), p = p.after(m);
+  };
+  follow(line);
+  while (line.size() < length && left.hardNodes && !stopped_.load(std::memory_order_relaxed)) {
+    const int missing = int(length - line.size());
+    Limits limits = left;
+    if (time != INT64_MAX && (limits.hardMs = time - result.ms) <= 0) break;
+    limits.mate = mates ? missing : 0;
+    worker_->start(p, keys, limits);
+    if (worker_->isOver(int(line.size()))) break;
+    worker_->run();
+    const Result& next = worker_->result;
+    result.nodes += next.nodes;
+    result.ms += next.ms;
+    left.hardNodes -= std::min(left.hardNodes, next.nodes);
+    if (mates && MATE_SCORE - std::abs(next.score) > missing) break;
+    follow(next.line);
+    line.insert(line.end(), next.line.begin(), next.line.end());
+  }
 }
 
 }  // namespace fry

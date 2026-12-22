@@ -22,6 +22,11 @@ struct Limits {
   uint64_t seed = 0;
   // How many of the best moves get a line of their own. One plays, more explain.
   int lines = 1;
+  // The lines will be read to their end: a small part of the nodes is kept for
+  // the ones that stop early.
+  bool whole = false;
+  // A mate in this many half moves is all that is looked for.
+  int mate = 0;
 };
 
 struct Line {
@@ -49,6 +54,7 @@ int blurred(int score, Key key, int blur, uint64_t seed);
 // What was learnt about positions already searched.
 class TranspositionTable {
  public:
+  // NONE: only the network's opinion is known, not how a search ended.
   enum Bound : uint8_t { NONE, UPPER, LOWER, EXACT };
   struct Entry {
     uint16_t key;
@@ -56,7 +62,7 @@ class TranspositionTable {
     int16_t score;
     int16_t eval;
     uint8_t depth;
-    uint8_t ageBound;  // age << 3 | pv << 2 | bound
+    uint8_t ageBound;  // age << 3 | pv << 2 | bound; 0: nothing here
 
     Bound bound() const { return Bound(ageBound & 3); }
     bool wasPv() const { return ageBound & 4; }
@@ -108,6 +114,8 @@ class Engine {
 
  private:
   friend class Worker;
+  void finish(std::vector<Move>& line, int score, Position p, std::vector<Key> keys, Limits& left, Result& result);
+
   TranspositionTable table_;
   std::unique_ptr<Worker> worker_;
   std::atomic<bool> stopped_{false};

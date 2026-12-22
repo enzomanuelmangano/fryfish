@@ -115,6 +115,7 @@ int main(int argc, char** argv) {
       }
       Limits limits;
       limits.lines = lines;
+      limits.whole = true;
       int64_t time[2] = {-1, -1}, increment[2] = {0, 0};
       while (in >> word) {
         int64_t v = 0;
