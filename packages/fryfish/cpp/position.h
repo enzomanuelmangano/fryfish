@@ -47,12 +47,20 @@ struct Position {
   void generateQuiet(MoveList& list) const;
   void generateLegal(MoveList& list) const;
   bool isPseudoLegal(Move m) const;
-  bool isLegal(Move m) const;
+  bool isLegal(Move m) const {
+    // Nearly always: neither the king nor a piece pinned to it.
+    return (!((pinned | types[KING]) & bit(m.from())) && !m.isEnPassant()) || isLegalForKing(m);
+  }
 
-  Position after(Move m) const;
+  void play(Move m);
+  void pass();  // the other side moves again
+  Position after(Move m) const {
+    Position p = *this;
+    p.play(m);
+    return p;
+  }
   // The key after most moves, to fetch what is known about it in good time.
   Key keyAfter(Move m) const;
-  Position afterNull() const;
 
   // Does the exchange on the target square win at least `threshold` centipawns?
   bool exchangeAtLeast(Move m, int threshold) const;
@@ -65,6 +73,7 @@ struct Position {
   void put(uint8_t piece, Square s);
   void remove(Square s);
   void refreshChecks();
+  bool isLegalForKing(Move m) const;
   template <bool NOISY> void generate(MoveList& list) const;
 };
 

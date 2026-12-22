@@ -47,7 +47,7 @@ void Worker::record(int ply, int depth, int beta, Move tableMove) {
     all.push_back(r);
   }
   for (int i = 0; i < legal.size && !stopped_; i++) {
-    enter(ply, p.after(legal[i]), legal[i], false);
+    enter(ply, legal[i]);
     frames_[ply + 1].killer = Move{};
     if (-search<NON_PV>(ply + 1, depth - 1 - (depth > 4), -beta, -beta + 1, false) >= beta) all[size_t(i)].signs |= Tried::CUTS;
     leave();

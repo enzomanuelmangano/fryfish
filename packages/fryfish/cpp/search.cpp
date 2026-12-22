@@ -208,7 +208,7 @@ class Worker {
     return learned_.capture[p.at(m.from())][m.to()][taken == NO_TYPE ? PAWN : taken];
   }
 
-  void enter(int ply, const Position& next, Move m, bool null);
+  const Position& enter(int ply, Move m);
 #ifdef FRYFISH_RECORD
   void record(int ply, int depth, int beta, Move tableMove);
 #endif
@@ -523,9 +523,7 @@ void Worker::searchRoot(int depth) {
       RootMove& root = roots_[i];
       const Move m = root.move;
       const uint64_t nodesBefore = nodes_;
-      const Position next = p.after(m);
-      table_.prefetch(next.key);
-      enter(0, next, m, false);
+      const Position& next = enter(0, m);
       frames_[1].killer = Move{};
       const int bar = found < lines ? floor : roots_[lines - 1].score, full = depth - 1;
       bool passed = i < lines;
@@ -633,15 +631,20 @@ bool Worker::isDraw(const Position& p, int ply) const {
   return false;
 }
 
-void Worker::enter(int ply, const Position& next, Move m, bool null) {
+// The position after a move, or after none: then it is their turn again.
+const Position& Worker::enter(int ply, Move m) {
   Frame& f = frames_[ply];
+  Position& next = frames_[ply + 1].position;
+  next = f.position;
+  m ? next.play(m) : next.pass();
+  table_.prefetch(next.key);
   f.move = m;
-  f.continuation = null ? &learned_.none : &learned_.continuation[f.position.at(m.from())][m.to()];
-  if (null) accumulators_.pushNull();
-  else accumulators_.push(f.position, next, m);
-  frames_[ply + 1].position = next;
+  f.continuation = m ? &learned_.continuation[f.position.at(m.from())][m.to()] : &learned_.none;
+  if (m) accumulators_.push(f.position, next, m);
+  else accumulators_.pushNull();
   keys_.push_back(next.key);
   nodes_++;
+  return next;
 }
 
 int Worker::quietHistory(int ply, const Position& p, Move m) const {
@@ -741,7 +744,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     // Let them move twice: if that still does not hurt, this node is won.
     if (depth >= 3 && better >= beta && eval >= beta + TWICE - TWICE_GROWTH * depth && p.hasPieces(p.side) && frames_[ply - 1].move && !isMate(beta) && ply >= nullMoveFrom_) {
       const int r = 5 + depth / 4 + std::min((better - beta) / TWICE_AHEAD, 3);
-      enter(ply, p.afterNull(), Move{}, true);
+      enter(ply, Move{});
       int score = -search<NON_PV>(ply + 1, depth - r, -beta, -beta + 1, !cutNode);
       leave();
       if (stopped_) return 0;
@@ -762,9 +765,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
       Picker picker(*this, ply, tableMove.isNoisy() ? tableMove : Move{}, true);
       while (const Move m = picker.next()) {
         if (!p.exchangeAtLeast(m, probBeta - eval) || !p.isLegal(m)) continue;
-        const Position next = p.after(m);
-        table_.prefetch(next.key);
-        enter(ply, next, m, false);
+        enter(ply, m);
         int score = -quiesce<NON_PV>(ply + 1, -probBeta, -probBeta + 1);
         if (score >= probBeta) score = -search<NON_PV>(ply + 1, depth - 4, -probBeta, -probBeta + 1, !cutNode);
         leave();
@@ -830,9 +831,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
       else if (cutNode) extension = -1;
     }
 
-    const Position next = p.after(m);
-    table_.prefetch(next.key);
-    enter(ply, next, m, false);
+    const bool checks = enter(ply, m).inCheck();
     const int newDepth = depth - 1 + extension;
     int score = 0;
 
@@ -844,7 +843,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
       r += REDUCE_WORSENING * !improving;
       r += REDUCE_AFTER_CAPTURE * (tableMove.isNoisy() && !noisy);
       r -= SPARE_LINE * wasPv * (1 + isPv);
-      r -= SPARE_CHECK * next.inCheck();
+      r -= SPARE_CHECK * checks;
       r -= SPARE_KILLER * (m == f.killer);
       r -= history * 1024 / (noisy ? NOISY_HISTORY_PLY : QUIET_HISTORY_PLY);
       const int lower = std::clamp(newDepth - (r >> 10), 1, std::max(newDepth, 1));
@@ -961,9 +960,7 @@ int Worker::quiesce(int ply, int alpha, int beta) {
         if (!p.exchangeAtLeast(m, -CAPTURE_LOSS)) continue;
       }
     }
-    const Position next = p.after(m);
-    table_.prefetch(next.key);
-    enter(ply, next, m, false);
+    enter(ply, m);
     const int score = -quiesce<NODE>(ply + 1, -beta, -alpha);
     leave();
     if (stopped_) return 0;

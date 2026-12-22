@@ -204,13 +204,17 @@ bool Position::isAttacked(Square s, Color by, Bitboard occ) const {
 
 void Position::refreshChecks() {
   const Square k = king(side);
-  const Color them = ~side;
-  checkers = attackersTo(k, occupied()) & colors[them];
+  const Bitboard all = occupied(), theirs = colors[~side];
+  checkers = theirs & ((PAWN_ATTACKS[side][k] & types[PAWN]) | (KNIGHT_ATTACKS[k] & types[KNIGHT]));
   pinned = 0;
-  Bitboard snipers = colors[them] & ((bishop(k, 0) & (types[BISHOP] | types[QUEEN])) | (rook(k, 0) & (types[ROOK] | types[QUEEN])));
+  // Pieces that would see the king on an empty board: with nothing in between they
+  // give check, with one piece of ours it is pinned.
+  Bitboard snipers = theirs & ((bishop(k, 0) & (types[BISHOP] | types[QUEEN])) | (rook(k, 0) & (types[ROOK] | types[QUEEN])));
   while (snipers) {
-    const Bitboard blockers = BETWEEN[k][popLsb(snipers)] & occupied();
-    if (popcount(blockers) == 1) pinned |= blockers & colors[side];
+    const Square s = popLsb(snipers);
+    const Bitboard blockers = BETWEEN[k][s] & all;
+    if (!blockers) checkers |= bit(s);
+    else if (!(blockers & (blockers - 1))) pinned |= blockers & colors[side];
   }
 }
 
@@ -299,7 +303,7 @@ void Position::generateLegal(MoveList& list) const {
     if (isLegal(m)) list.add(m);
 }
 
-bool Position::isLegal(Move m) const {
+bool Position::isLegalForKing(Move m) const {
   const Color us = side, them = ~side;
   const Square from = m.from(), to = m.to(), k = king(us);
 
@@ -357,53 +361,50 @@ Key Position::keyAfter(Move m) const {
   return k;
 }
 
-Position Position::after(Move m) const {
-  Position p = *this;
+void Position::play(Move m) {
   const Color us = side;
   const Square from = m.from(), to = m.to();
   const uint8_t piece = at(from);
 
-  p.halfmoves = typeOf(piece) == PAWN || m.isCapture() ? 0 : uint8_t(halfmoves < 200 ? halfmoves + 1 : 200);
-  if (us == BLACK) p.fullmove++;
-  if (enPassant != NO_SQUARE) p.key ^= ZOBRIST.enPassant[fileOf(enPassant)];
-  p.enPassant = NO_SQUARE;
+  halfmoves = typeOf(piece) == PAWN || m.isCapture() ? 0 : uint8_t(halfmoves < 200 ? halfmoves + 1 : 200);
+  if (us == BLACK) fullmove++;
+  if (enPassant != NO_SQUARE) key ^= ZOBRIST.enPassant[fileOf(enPassant)];
+  enPassant = NO_SQUARE;
 
-  if (m.isEnPassant()) p.remove(to + (us == WHITE ? -8 : 8));
-  else if (m.isCapture()) p.remove(to);
-  p.remove(from);
-  p.put(m.isPromotion() ? makePiece(us, m.promotion()) : piece, to);
+  if (m.isEnPassant()) remove(to + (us == WHITE ? -8 : 8));
+  else if (m.isCapture()) remove(to);
+  remove(from);
+  put(m.isPromotion() ? makePiece(us, m.promotion()) : piece, to);
 
   if (m.isCastle()) {
     const bool isShort = m.kind() == Move::SHORT;
     const Square rookFrom = isShort ? from + 3 : from - 4, rookTo = isShort ? from + 1 : from - 1;
-    p.remove(rookFrom);
-    p.put(makePiece(us, ROOK), rookTo);
+    remove(rookFrom);
+    put(makePiece(us, ROOK), rookTo);
   }
   if (m.kind() == Move::DOUBLE_PUSH) {
     const Square behind = (from + to) / 2;
-    if (PAWN_ATTACKS[us][behind] & p.pieces(~us, PAWN)) {
-      p.enPassant = uint8_t(behind);
-      p.key ^= ZOBRIST.enPassant[fileOf(behind)];
+    if (PAWN_ATTACKS[us][behind] & pieces(~us, PAWN)) {
+      enPassant = uint8_t(behind);
+      key ^= ZOBRIST.enPassant[fileOf(behind)];
     }
   }
-  p.castling &= CASTLING_MASK[from] & CASTLING_MASK[to];
-  if (p.castling != castling) p.key ^= ZOBRIST.castling[castling] ^ ZOBRIST.castling[p.castling];
+  const uint8_t left = castling & CASTLING_MASK[from] & CASTLING_MASK[to];
+  if (left != castling) key ^= ZOBRIST.castling[castling] ^ ZOBRIST.castling[left];
+  castling = left;
 
-  p.side = ~us;
-  p.key ^= ZOBRIST.side;
-  p.refreshChecks();
-  return p;
+  side = ~us;
+  key ^= ZOBRIST.side;
+  refreshChecks();
 }
 
-Position Position::afterNull() const {
-  Position p = *this;
-  if (enPassant != NO_SQUARE) p.key ^= ZOBRIST.enPassant[fileOf(enPassant)];
-  p.enPassant = NO_SQUARE;
-  if (p.halfmoves < 200) p.halfmoves++;
-  p.side = ~side;
-  p.key ^= ZOBRIST.side;
-  p.refreshChecks();
-  return p;
+void Position::pass() {
+  if (enPassant != NO_SQUARE) key ^= ZOBRIST.enPassant[fileOf(enPassant)];
+  enPassant = NO_SQUARE;
+  if (halfmoves < 200) halfmoves++;
+  side = ~side;
+  key ^= ZOBRIST.side;
+  refreshChecks();
 }
 
 bool Position::exchangeAtLeast(Move m, int threshold) const {
