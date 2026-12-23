@@ -54,15 +54,15 @@ class Pace {
  public:
   // By the thread itself, before what it does next and after it.
   void set(bool sparing) {
-    sparing_ = sparing;
 #if defined(__APPLE__)
     thread_ = pthread_self();
     pthread_set_qos_class_self_np(sparing ? QOS_CLASS_BACKGROUND : QOS_CLASS_USER_INITIATED, 0);
     if (hurried_) pthread_override_qos_class_end_np(std::exchange(hurried_, nullptr));
 #elif defined(__linux__)
-    thread_ = gettid();
-    setpriority(PRIO_PROCESS, id_t(thread_), sparing ? 10 : 0);
+    if (sparing && !sparing_) thread_ = gettid(), usual_ = getpriority(PRIO_PROCESS, id_t(thread_));
+    if (sparing != sparing_) setpriority(PRIO_PROCESS, id_t(thread_), sparing ? 10 : usual_);
 #endif
+    sparing_ = sparing;
   }
   // By any other: someone waits for the end of what it does. The slow cores can be
   // late for as long as the system likes, in Low Power Mode above all.
@@ -71,7 +71,7 @@ class Pace {
 #if defined(__APPLE__)
     hurried_ = pthread_override_qos_class_start_np(thread_, QOS_CLASS_USER_INITIATED, 0);
 #elif defined(__linux__)
-    setpriority(PRIO_PROCESS, id_t(thread_), 0);
+    setpriority(PRIO_PROCESS, id_t(thread_), usual_);
 #endif
   }
 
@@ -82,6 +82,7 @@ class Pace {
   pthread_override_t hurried_ = nullptr;
 #elif defined(__linux__)
   pid_t thread_ = 0;
+  int usual_ = 0;
 #endif
 };
 

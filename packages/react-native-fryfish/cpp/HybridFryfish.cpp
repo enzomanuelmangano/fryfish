@@ -121,7 +121,7 @@ void HybridFryfish::release() {
     std::unique_ptr<fry::Player> gone;
     std::lock_guard lock(mutex_);
     gone = std::move(player_);
-  }, true);
+  });
 }
 
 size_t HybridFryfish::getExternalMemorySize() noexcept {
@@ -155,8 +155,9 @@ void HybridFryfish::work() {
       running_ = job.ticket;
       // A question asked after the last `stop` starts with a clean slate; one
       // asked before it finds the engine already stopped and answers at once.
-      if (player_ && job.ticket >= stoppedBefore_) player_->engine().resume();
-      pace_.set(!closing_ && job.canWait && std::all_of(jobs_.begin(), jobs_.end(), [](const Job& next) { return next.canWait; }));
+      const bool stopped = job.ticket < stoppedBefore_;
+      if (player_ && !stopped) player_->engine().resume();
+      pace_.set(!stopped && job.canWait && std::all_of(jobs_.begin(), jobs_.end(), [](const Job& next) { return next.canWait; }));
     }
     job.run();
     std::lock_guard lock(mutex_);

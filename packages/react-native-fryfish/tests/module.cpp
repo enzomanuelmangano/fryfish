@@ -129,13 +129,13 @@ static void background() {
   std::this_thread::sleep_for(std::chrono::milliseconds(5));
   auto waiting = ask(1000, false);
   waiting->wait();
-  auto stopped = ask(1e9, true);
+  auto stopped = ask(1e9, true), behind = ask(1e9, true);
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   engine.stop();
-  stopped->wait();
+  stopped->wait(), behind->wait();
   auto last = ask(1000, true);
   last->wait();
-  for (auto* one : {&running, &queued, &waiting, &stopped}) CHECK((*one)->priority == here->priority);
+  for (auto* one : {&running, &queued, &waiting, &stopped, &behind}) CHECK((*one)->priority == here->priority);
   CHECK(last->priority == there->priority);
 #else
   CHECK(there->priority >= 10); // only a phone, or root, lets it come back
