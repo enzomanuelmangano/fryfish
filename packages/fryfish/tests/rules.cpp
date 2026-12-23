@@ -1,4 +1,5 @@
 // The rules, checked against published node counts and by playing games out.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
@@ -76,6 +77,38 @@ static void glances(const Position& p) {
     if (p.isLegal(m) && !m.isCastle() && !m.isPromotion()) CHECK(g.givesCheck(typeOf(p.at(m.from())), m) == p.after(m).inCheck());
 }
 
+// What `turn` wins by taking what stands on a square, worth `prize`, or by leaving it:
+// both sides in turns, always with the cheapest man.
+static int takes(const Position& p, Square to, Bitboard men, Bitboard held, Color turn, int prize) {
+  const Bitboard around = p.attackersTo(to, men) & men, able = around & p.colors[turn] & ~held;
+  for (int t = PAWN; t <= KING; t++) {
+    if (!(able & p.types[t])) continue;
+    if (t == KING && around & p.colors[~turn]) return 0;
+    return std::max(0, prize - takes(p, to, men ^ bit(lsb(able & p.types[t])), held, ~turn, EXCHANGE_VALUE[t]));
+  }
+  return 0;
+}
+
+static void exchanges(const Position& p) {
+  const Bitboard pinned = Glance(p).pinned;
+  MoveList list;
+  p.generateLegal(list);
+  for (const Move m : list) {
+    const Square from = m.from(), to = m.to(), taken = m.isEnPassant() ? Square(to ^ 8) : to;
+    int worth = 0;
+    if (!m.isCastle()) {
+      Bitboard held = 0;
+      for (Bitboard b = pinned; b;)
+        if (const Square s = popLsb(b); !(attacks::LINE[p.king(~p.side)][s] & (bit(from) | bit(to)))) held |= bit(s);
+      const int moved = EXCHANGE_VALUE[typeOf(p.at(from))], stands = m.isPromotion() ? EXCHANGE_VALUE[m.promotion()] : moved;
+      const Bitboard men = (p.occupied() & ~(bit(from) | bit(taken))) | bit(to);
+      worth = EXCHANGE_VALUE[typeOf(p.at(taken))] + stands - moved - takes(p, to, men, held, ~p.side, stands);
+    }
+    CHECK(p.exchangeAtLeast(m, worth, pinned) && !p.exchangeAtLeast(m, worth + 1, pinned));
+    CHECK(p.exchangeAtLeast(m, worth - 150, pinned) && !p.exchangeAtLeast(m, worth + 150, pinned));
+  }
+}
+
 // Every incremental field equals the one rebuilt from the FEN; every move gives check exactly when it says so.
 static void randomGames() {
   std::mt19937 random(7);
@@ -95,7 +128,7 @@ static void randomGames() {
       CHECK(q.setFen(p.fen()));
       CHECK(q.key == p.key && q.pawnKey == p.pawnKey && q.pieceKeys[0] == p.pieceKeys[0] && q.pieceKeys[1] == p.pieceKeys[1]);
       CHECK(q.checkers == p.checkers && q.pinned == p.pinned && q.enPassant == p.enPassant);
-      if (ply % 4 == 0) glances(p);
+      if (ply % 4 == 0) glances(p), exchanges(p);
     }
   }
 }
