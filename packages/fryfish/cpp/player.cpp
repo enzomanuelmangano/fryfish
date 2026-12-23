@@ -11,7 +11,7 @@ namespace {
 constexpr int OPENING_PLIES = 10;
 constexpr int OPENING_BLUR = 10;
 
-// What each level was measured to need (tools/README.md): one row
+// What each level was measured to need (docs/tools.md): one row
 // every 100 points from MIN_LEVEL.
 constexpr Style STYLES[] = {
 #include "levels.h"
@@ -53,6 +53,9 @@ FRYFISH_SMALL std::optional<Game> Game::from(std::string_view fen, const std::ve
 
 FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64_t hardMs) {
   const Position& p = game.position;
+  // A move of a level ends any series, a careless one too.
+  analysed_.clear();
+  series_.clear();
   const int blur = std::max(int(std::lround(style.blur)), game.plies < OPENING_PLIES ? OPENING_BLUR : 0);
   seed = shuffled(seed);
   // The move number too: careless once in a position is not careless there for ever.
@@ -61,7 +64,6 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
 
   // What an earlier question left behind would make the answer depend on it.
   engine_.clear(style.nodes);
-  analysed_.clear();
   Limits limits;
   limits.hardMs = hardMs;
   limits.softNodes = style.nodes;
@@ -69,7 +71,7 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
   limits.blur = blur;
   limits.seed = seed;
   const Result r = engine_.search(p, game.played, limits);
-  return {r.best(), shown(r.score), r.depth, r.nodes, r.ms};
+  return {r.best(), shown(r.score, popcount(p.occupied())), r.depth, r.nodes, r.ms};
 }
 
 // The board after each of his moves, and not a move further.
@@ -95,7 +97,7 @@ FRYFISH_SMALL Choice Player::glance(const Game& game, int blur, uint64_t seed) {
     if (score > choice.score) choice.move = m, choice.score = score;
   }
   if (!choice.move) return {};
-  choice.score = shown(choice.score);
+  choice.score = shown(choice.score, popcount(p.occupied()));
   choice.depth = 1;
   choice.nodes = uint64_t(legal.size);
   return choice;

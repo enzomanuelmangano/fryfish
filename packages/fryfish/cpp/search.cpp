@@ -1,17 +1,15 @@
 #include "search.h"
 
-#include <sys/mman.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
-#include <new>
 #include <optional>
 #include <utility>
 
 #include "order.h"
+#include "pages.h"
 
 namespace fry {
 
@@ -101,31 +99,33 @@ int blurred(int score, Key key, int blur, uint64_t seed) {
   return score + blur * luck / 148 * 400 / (400 + std::abs(score));
 }
 
-// Held against a much stronger judge, the scores were shy when a side is clearly
-// better and bold when it is winning, by the same amount at every budget. This is
-// what was missing at a few of them, with a straight line in between.
-int shown(int score) {
-  constexpr int AT[] = {0, 150, 300, 600, 1100}, MISSING[] = {0, 5, 55, -30, -110};
+// Held against a much stronger judge, the scores were shy when a side is better, by the
+// same amount at every budget. With few men a small advantage came to nothing, and a clear
+// one was worth more than it said. This is what was missing at a few of them, with a
+// straight line in between. From 8 men to 14 the one fades into the other: a scale that
+// changed all at once made the best capture look like a mistake.
+int shown(int score, int men) {
+  struct Point { int size, missing; };
+  constexpr Point MANY[] = {{0, 0}, {75, 14}, {150, 37}, {300, 58}, {600, 30}, {1100, 0}, {INFINITE_SCORE, 0}};
+  constexpr Point FEW[] = {{0, 0}, {60, -55}, {120, -90}, {200, 130}, {300, 150}, {450, 75}, {700, 85}, {1100, 140}, {2000, 0}, {INFINITE_SCORE, 0}};
   if (isMate(score)) return score;
-  const int size = std::abs(score);
-  int missing = MISSING[4];
-  for (int i = 4; i > 0 && size < AT[i]; i--) missing = MISSING[i - 1] + (MISSING[i] - MISSING[i - 1]) * (size - AT[i - 1]) / (AT[i] - AT[i - 1]);
-  return score < 0 ? score - missing : score + missing;
+  const int size = std::abs(score), many = std::clamp(men - 8, 0, 6);
+  const auto missing = [size](const Point* next) {
+    while (size >= next->size) next++;
+    const Point& last = next[-1];
+    return last.missing + (next->missing - last.missing) * (size - last.size) / (next->size - last.size);
+  };
+  const int all = (missing(FEW + 1) * (6 - many) + missing(MANY + 1) * many) / 6;
+  return score < 0 ? score - all : score + all;
 }
 
 // ---------------------------------------------------------------------------
 // Transposition table
 
 TranspositionTable::TranspositionTable(size_t megabytes)
-    : capacity_(megabytes * 1024 * 1024 / sizeof(Cluster)) {
-  // Straight from the system: `free` keeps a block this big for the next one who
-  // asks, and the app would stay as heavy as during the game.
-  void* memory = mmap(nullptr, capacity_ * sizeof(Cluster), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-  if (memory == MAP_FAILED) throw std::bad_alloc();
-  clusters_ = static_cast<Cluster*>(memory);
-}
+    : capacity_(megabytes * 1024 * 1024 / sizeof(Cluster)), clusters_(static_cast<Cluster*>(takePages(capacity_ * sizeof(Cluster)))) {}
 
-TranspositionTable::~TranspositionTable() { munmap(clusters_, capacity_ * sizeof(Cluster)); }
+TranspositionTable::~TranspositionTable() { givePages(clusters_, capacity_ * sizeof(Cluster)); }
 
 void TranspositionTable::clear(uint64_t nodes) {
   count_ = size_t(std::clamp<uint64_t>(nodes, std::min<size_t>(1024, capacity_), capacity_));
@@ -168,7 +168,7 @@ void TranspositionTable::store(Entry* e, Key key, Move m, int score, int eval, i
 // ---------------------------------------------------------------------------
 // The search itself
 
-class Worker {
+class Worker : public InPages {
  public:
   Worker(Engine& engine) : engine_(engine), table_(engine.table_), accumulators_(openNetwork()) { clear(); }
 
@@ -207,6 +207,7 @@ class Worker {
   bool lookAt(RootMove& root, int depth, int floor);
   bool isDraw(const Position& p, int ply) const;
   bool hasLegalMove(const Position& p) const;
+  bool matesQuietly(const Position& p) const;
   bool outOfBudget();
   bool isSettled(int depth, int steady, uint64_t spent);
   void weigh();
@@ -654,6 +655,15 @@ bool Worker::hasLegalMove(const Position& p) const {
   return list.size;
 }
 
+bool Worker::matesQuietly(const Position& p) const {
+  const Glance glance(p);
+  MoveList quiets;
+  p.generateQuiet(quiets);
+  for (const Move m : quiets)
+    if (!m.isCastle() && glance.givesCheck(typeOf(p.at(m.from())), m) && p.isLegal(m) && !hasLegalMove(p.after(m))) return true;
+  return false;
+}
+
 bool Worker::isDraw(const Position& p, int ply) const {
   if (p.insufficientMaterial()) return true;
   if (p.halfmoves >= 100) return !p.inCheck() || hasLegalMove(p);
@@ -785,8 +795,9 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     // So far ahead that a quiet move will do. Not for the first reply: there it
     // would hide a quiet mate for many depths.
     if (depth <= AHEAD_DEPTH && ply > 1 && !isMate(better) && !isMate(beta) && better - AHEAD * (depth - improving) >= beta) return (better + beta) / 2;
-    // So far behind that only captures can help.
-    if (depth <= 3 && better + BEHIND + BEHIND_GROWTH * depth < alpha) {
+    // So far behind that only captures can help, or, at our own second move, a quiet
+    // mate: it would stay hidden for many depths.
+    if (depth <= 3 && better + BEHIND + BEHIND_GROWTH * depth < alpha && !(ply == 2 && matesQuietly(p))) {
       const int score = quiesce<NON_PV>(ply, alpha, alpha + 1);
       if (score <= alpha || stopped_) return score;
     }

@@ -1,6 +1,6 @@
 # Fryfish
 
-A small chess engine with a neural network inside. It plays at any level from 100 to 3100, and analyses: offline, one thread, about 0.5 MB.
+A small chess engine with a neural network inside. It plays at any level from 100 to 3100, and analyses: offline, one thread, about 1.3 MB.
 
 | Package | |
 | --- | --- |

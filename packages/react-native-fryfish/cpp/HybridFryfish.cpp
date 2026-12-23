@@ -83,7 +83,7 @@ std::shared_ptr<Promise<Analysis>> HybridFryfish::analyze(const std::string& fen
         if (!m) throw std::invalid_argument("Fryfish: not a legal move: " + text);
         search.among.push_back(m);
       }
-      const fry::Result r = player().analyse(game, search);
+      const fry::Result r = player().analyse(game, search, limits.series.value_or(std::string()));
       std::vector<AnalysisLine> lines;
       const auto add = [&](const std::vector<fry::Move>& line, int score) {
         std::vector<std::string> uci;

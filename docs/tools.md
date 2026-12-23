@@ -17,7 +17,7 @@ cd packages/fryfish/tools
 | `tests/engine.cpp` | network, search, levels, time limits, 60,000 damaged inputs |
 | `react-native-fryfish/tests` | the module's queue and thread, used from several threads at once |
 | `tests/answers.cpp` | fixed questions, compared with `answers.json` |
-| `tests/puzzles.cpp` | 1,500 Lichess puzzles (CC0), from 500 to 3000, each move asked from an empty memory: at least 94.5% |
+| `tests/puzzles.cpp` | 1,500 Lichess puzzles (CC0), from 500 to 3000, each move asked from an empty memory: at least 95.5% |
 | `example/` | the packed `react-native-fryfish` in a real app, asked the same questions as `answers.json` |
 
 On every push CI runs them on x86, arm, Mac and 32 bits, watches memory and threads, and runs the app on an iOS simulator and an Android emulator. On a pull request the new engine also plays the old one, 1,000 games: it fails when it measures more than 20 points weaker, so 30 points are caught 7 times in 8, and 10 points once in 8.
@@ -81,28 +81,29 @@ It prints how often the first move is right, and how many are tried before one i
 ## The levels
 
 ```sh
-./calibrate.py ../build <yardstick> <fastchess> <openings.epd>
-../build/ladder levels 400                            # check: every level against the one below
+./calibrate.py ../build <yardstick> <fastchess> <openings.epd> --before <uci> <levels.h> --log levels.log
+../build/ladder levels 400                            # check: every level beats the one below
+../build/ladder won endings.txt                       # check: a level wins what is won, from boards of real games
 ```
 
-`calibrate.py` writes `cpp/levels.h`. With `--log FILE` every result is kept there: stopped, the same command goes on, and a second time only the arithmetic is done again. **Run it after any change to the network, the search or `player.cpp`**: those move every level. The yardstick is a UCI engine with `UCI_Elo`, used on this computer to say where 1400–3100 are; nothing of it reaches the app or the network.
+`calibrate.py` writes `cpp/levels.h`. With `--log FILE` every result is kept there: stopped, the same command goes on, and a second time only the arithmetic is done again. **Run it after any change to the network, the search or `player.cpp`**: those move every level. `--before` is the last release, so that a level goes on meaning what it meant: check it out elsewhere (`git worktree add`), build it, and give its `uci` and its `cpp/levels.h`. The yardstick is a UCI engine with `UCI_Elo`, used on this computer to say where 1450–3100 are; nothing of it reaches the app or the network.
+
+In `ladder levels` the steps are not all 100, and need not be (`engine.md`, Levels). `ladder won` sees what no match does: a network that is far stronger from the opening and does not know how to win an ending (`engine.md`, Endings).
 
 ## The network
 
-Taught by a stronger engine, which runs on this computer only.
+Taught by a stronger engine, which runs on this computer only. On the GPU of a Mac (`pip install mlx numpy`), a million boards a second: three and a half hours for the network that ships, which went over its boards in two turns.
 
 ```sh
-zstdcat lichess_db_eval.jsonl.zst | ../build/convert all.bin 100 # published scores, quiet positions only
-../build/shuffle mixed.bin all.bin
-../build/label taught.bin mixed.bin 0 32e6 <teacher> 2000 10   # ask one teacher again: positions each, threads
-../build/rescale even.bin mixed.bin taught.bin                 # the published scores on the teacher's scale
-../build/deepen deep.bin taught.bin                            # the teacher's quick look on the scale of a deep one
-
-../build/train first.net 24 40 0 10 even.bin                   # epochs, positions per epoch (M), weight of the result, threads
-FROM=first.net RATE=6e-4 ../build/train net.net 11 33 0 11 deep.bin
-./embed.py net.net                                             # writes cpp/network-weights.cpp
+zstdcat lichess_db_standard_rated_2024-05.pgn.zst | ../build/boards may.bin 8 8    # quiet boards of real games, one in 8; threads
+../build/label taught.bin may.bin 0 400e6 <teacher> 1 10                           # what the teacher thinks of each at a glance; threads
+./train.py net taught.bin                                                          # net.npz to go on from, net.net for the engine
+./train.py net2 taught.bin --start net.npz --rate 5e-4                             # the second turn
+./embed.py net2.net                                                                # writes cpp/network-weights.cpp
 ```
 
-`held-out` in the log is the error on positions it never trains on: when only `loss` falls, it is learning by heart. `FRYFISH_NETWORK=net.net` makes any tool use a network file instead of the one compiled in, so a new one plays the old (`match.py`) before it is embedded. Then calibrate the levels again.
+Asked like this, one line for each board, the teacher judges some seven million an hour on each thread; a program built around its own source, a hundred times as many. That one stays on the computer that runs it: its licence is not ours.
 
-Without a teacher: `selfplay0` plays games with the hand-written evaluation (`bootstrap.cpp`) and `train` learns from them, with 0.3 as the weight of the result.
+`off by` in the log is how many points of winning chance it is away from the teacher on boards it has never seen, `rounded` the same with the weights as the engine holds them: for the last part of the way it learns with them rounded. Several files can be given, and `--shares` says how much of each. `FRYFISH_NETWORK=net.net` makes any tool use a network file instead of the one compiled in, so a new one plays the old (`match.py`) before it is embedded. After it, in this order: the numbers of the search, the order of the moves, what `shown` adds (`cpp/search.cpp`), the levels, `ladder won`.
+
+Without a teacher: `selfplay0` plays games with the hand-written evaluation (`bootstrap.cpp`) and `train.py --result 0.3` learns from them and from how each game ended.

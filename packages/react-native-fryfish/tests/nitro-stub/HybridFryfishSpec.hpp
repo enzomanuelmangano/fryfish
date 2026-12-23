@@ -81,6 +81,7 @@ struct AnalysisLimits {
   std::optional<double> lines, nodes, ms;
   std::optional<bool> background;
   std::optional<std::vector<std::string>> among;
+  std::optional<std::string> series;
 };
 struct AnalysisLine {
   std::vector<std::string> moves;

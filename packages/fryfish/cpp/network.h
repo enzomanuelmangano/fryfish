@@ -2,28 +2,30 @@
 //
 // 768 inputs per point of view (piece, colour, square; the board mirrored so
 // the king stands on the a–d side) → HIDDEN → squared clipped ReLU → one output
-// chosen by how many pieces are left. The first layer is kept as a running sum
-// that each move only touches in two to four rows.
+// chosen by how many pieces are left. What a piece is worth depends on where its
+// king stands, so there are KINGS sets of inputs. The first layer is kept as a
+// running sum that each move only touches in two to four rows.
 #pragma once
 #include <memory>
 
+#include "pages.h"
 #include "position.h"
 
 namespace fry {
 
-#ifndef FRYFISH_HIDDEN
-#define FRYFISH_HIDDEN 512
-#endif
-constexpr int HIDDEN = FRYFISH_HIDDEN;
+constexpr int HIDDEN = 512;
 constexpr int OUTPUT_BUCKETS = 8;
+constexpr int KINGS = 4;  // which one: `homeOf` in network.cpp
 
-struct Network {
-  // Fixed point: 1.0 is QA in the first layer, QB in the output layer.
-  static constexpr int QA = 255;
-  static constexpr int QB = 64;
-  static constexpr int SCALE = 400;
+struct Network : InPages {
+  // Fixed point: 1.0 is QA in the first layer, the most whose square fits 16
+  // bits, and QB in the output layer, whose rounding costs the most: in 64ths
+  // it lost an eighth of what the network knew. One output is SCALE centipawns.
+  static constexpr int QA = 181;
+  static constexpr int QB = 512;
+  static constexpr int SCALE = 205;
 
-  alignas(64) int16_t features[768][HIDDEN];
+  alignas(64) int16_t features[KINGS * 768][HIDDEN];
   int16_t bias[HIDDEN];
   int16_t output[OUTPUT_BUCKETS][2 * HIDDEN];
   int16_t outputBias[OUTPUT_BUCKETS];
@@ -50,7 +52,7 @@ struct Change {
 // Written by tools/embed.py, read by `openNetwork`.
 extern const uint32_t PACKED_NETWORK[];
 
-class Accumulators {
+class Accumulators : public InPages {
  public:
   explicit Accumulators(std::shared_ptr<const Network> network) : network_(std::move(network)) {}
   void reset(const Position& root);
@@ -66,7 +68,7 @@ class Accumulators {
     int16_t values[2][HIDDEN];
     Change change;
     bool ready[2];
-    bool mirrorChanged[2];
+    bool kingChanged[2];  // the king went where other rows are read
   };
   // For each point of view and king side, the last board summed from scratch:
   // the next refresh only adds and removes the difference.
@@ -80,7 +82,7 @@ class Accumulators {
 
   std::shared_ptr<const Network> network_;
   Entry entries_[MAX_PLY + 8];
-  Cached cache_[2][2];
+  Cached cache_[2][2 * KINGS];
   int top_ = 0;
 };
 
