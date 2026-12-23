@@ -42,6 +42,16 @@ export interface AnalysisLimits {
    * not legal rejects. Default all of them, as with an empty list.
    */
   among?: string[]
+  /**
+   * A name for questions that belong together: each starts from what the ones
+   * before it learnt, instead of from nothing. For a game being reviewed, asked
+   * from its last position back to its first, half the `nodes` say as much, and
+   * what a move cost is truer: the answer to it is known when the move is. For
+   * a position looked at again for longer, nothing is thought twice. The same
+   * questions in the same order get the same answers. Another name, or none,
+   * starts from nothing, and so does the first question after a `chooseMove`.
+   */
+  series?: string
 }
 
 export interface AnalysisLine {

@@ -1,12 +1,14 @@
 // Measures how far apart two ways of playing are, by playing them.
 //   ladder levels [games]                         every level against the one 100 below
 //   ladder styles games careless blur nodes careless blur nodes ...   each row against the next
+//   ladder won BOARDS                             whether a level wins what is won: a FEN on each line
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <random>
 #include <thread>
 
@@ -18,13 +20,13 @@
 using namespace fry;
 
 // From White's side: 2 won, 1 drawn, 0 lost.
-static int play(Player* players[2], const Style* styles[2], const Position& opening, uint64_t seed) {
+static int play(Player* players[2], const Style* styles[2], const Position& opening, uint64_t seed, bool toTheEnd = false) {
   Game game;
   game.position = opening;
   game.plies = 8;
   // As in the app, one seed is one game.
   // Two clear-headed players who both see one of them winning need not go on.
-  const bool clear = !styles[WHITE]->careless && !styles[WHITE]->blur && !styles[BLACK]->careless && !styles[BLACK]->blur;
+  const bool clear = !toTheEnd && !styles[WHITE]->careless && !styles[WHITE]->blur && !styles[BLACK]->careless && !styles[BLACK]->blur;
   int decided = 0;
   for (int ply = 0; ply < 300; ply++) {
     const Position& p = game.position;
@@ -85,12 +87,52 @@ static Score match(const Style& strong, const Style& weak, int games, int thread
   return {won, drawn, lost};
 }
 
+// From boards where one side is far ahead: how often a level wins with it, against someone
+// who defends well. No match between two levels says it, because both throw away as much,
+// nor one where who is far behind resigns.
+static void wins(const char* path, int threads) {
+  std::vector<std::pair<Position, Color>> boards;
+  std::ifstream in(path);
+  Player judge;
+  Limits limits;
+  limits.hardNodes = 20000;
+  for (std::string fen; std::getline(in, fen);)
+    if (const auto game = Game::from(fen, {})) {
+      const int score = judge.analyse(*game, limits).score;
+      if (std::abs(score) >= 500) boards.push_back({game->position, score > 0 ? game->position.side : ~game->position.side});
+    }
+  std::printf("%zu won boards\n", boards.size());
+  const Style defends{0, 0, 3000};
+  for (int level = 600; level <= MAX_LEVEL; level += 300) {
+    const Style style = styleOf(level);
+    std::atomic<size_t> next{0};
+    std::atomic<int> count[3] = {};
+    std::vector<std::thread> pool;
+    for (int t = 0; t < threads; t++)
+      pool.emplace_back([&] {
+        Player a, b;
+        for (size_t i; (i = next++) < boards.size();) {
+          const auto& [board, ahead] = boards[i];
+          Player* players[2] = {ahead == WHITE ? &a : &b, ahead == WHITE ? &b : &a};
+          const Style* styles[2] = {ahead == WHITE ? &style : &defends, ahead == WHITE ? &defends : &style};
+          const int result = play(players, styles, board, i * 104729, true);
+          count[ahead == WHITE ? result : 2 - result]++;
+        }
+      });
+    for (std::thread& t : pool) t.join();
+    const double part = 100.0 / double(std::max<size_t>(boards.size(), 1));
+    std::printf("%4d  wins %3.0f%%  draws %3.0f%%  loses %3.0f%%\n", level, part * count[2], part * count[1], part * count[0]);
+    std::fflush(stdout);
+  }
+}
+
 int main(int argc, char** argv) {
 #ifdef FRYFISH_NETWORK_FILE
   if (const char* path = std::getenv("FRYFISH_NETWORK")) loadNetwork(path);
 #endif
   attacks::init();
   const int threads = std::getenv("THREADS") ? std::atoi(std::getenv("THREADS")) : 10;
+  if (argc > 2 && !std::strcmp(argv[1], "won")) return wins(argv[2], threads), 0;
   const bool styles = argc > 1 && !std::strcmp(argv[1], "styles");
   const int games = argc > 2 ? std::atoi(argv[2]) : 400;
   std::vector<Style> rows;

@@ -6,12 +6,13 @@
 //   moves    how far it is from the judge on what a move of a game costs: the score
 //            before it less the one after, each position asked on its own
 //
-//   exam ask   OUT POSITIONS ENGINE LINES NODES MS [THREADS]   its answers to every position
+//   exam ask   OUT POSITIONS ENGINE LINES NODES MS [THREADS] [FIRST]   its answers to every position
 //   exam judge CACHE JUDGE NODES THREADS WHAT ANSWERS...       asks the judge what is missing
 //   exam tell  CACHE WHAT ANSWERS...                           the numbers, one row for each file
 //
-// POSITIONS has a FEN on each line. The judge's answers stay in CACHE and are never
-// asked again. WHAT is any of: advice, others (the second and third lines too),
+// POSITIONS has a FEN on each line. With FIRST a game is read as one series, its
+// memory kept: this share of the NODES from the first board on, and the rest from the
+// last one back. The judge's answers stay in CACHE and are never asked again. WHAT is any of: advice, others (the second and third lines too),
 // tails (the board after 7 and 14 half moves of a line); or moves, for POSITIONS
 // that follow each other in games: the other files are then held against the first.
 #include <signal.h>
@@ -162,13 +163,27 @@ struct Share {
   double error() const { return count > 1 ? 1.96 * std::sqrt(std::max(0.0, squares / count - mean() * mean()) / count) : 0; }
 };
 
+// Whether the second board is the first after one move.
+bool follows(const std::string& before, const std::string& after) {
+  Position p, q;
+  if (!p.setFen(before) || !q.setFen(after)) return false;
+  MoveList legal;
+  p.generateLegal(legal);
+  return std::any_of(legal.begin(), legal.end(), [&](Move m) { return p.after(m).key == q.key; });
+}
+
 int ask(int argc, char** argv) {
   if (argc < 8) return 1;
   std::vector<std::string> fens;
   std::ifstream in(argv[3]);
   for (std::string f; std::getline(in, f);)
     if (!f.empty()) fens.push_back(f);
-  const std::string how = "nodes " + std::string(argv[6]) + (std::atoi(argv[7]) ? " movetime " + std::string(argv[7]) : "");
+  const double budget = std::atof(argv[6]), first = argc > 9 ? std::atof(argv[9]) : 0;
+  // Where each question, or each game read as one, starts.
+  std::vector<size_t> starts;
+  for (size_t i = 0; i < fens.size(); i++)
+    if (argc < 10 || !i || !follows(fens[i - 1], fens[i])) starts.push_back(i);
+  starts.push_back(fens.size());
   std::vector<std::string> out(fens.size());
   std::atomic<size_t> next{0};
   std::atomic<uint64_t> nodes{0};
@@ -176,13 +191,18 @@ int ask(int argc, char** argv) {
   for (int t = 0; t < (argc > 8 ? std::atoi(argv[8]) : 5); t++)
     pool.emplace_back([&] {
       Uci engine(argv[4]);
-      engine.say("setoption name MultiPV value " + std::string(argv[5]));
-      for (size_t i; (i = next++) < fens.size();) {
-        engine.say("ucinewgame");
-        Answer a = engine.ask("fen " + fens[i], how);
+      engine.say("setoption name MultiPV value " + std::string(argv[5]) + (argc > 9 ? "\nsetoption name Series value true" : ""));
+      const auto put = [&](size_t i, double share) {
+        if (share <= 0) return;
+        Answer a = engine.ask("fen " + fens[i], "nodes " + std::to_string(int64_t(budget * share)) + (std::atoi(argv[7]) ? " movetime " + std::string(argv[7]) : ""));
         a.fen = fens[i];
         nodes += a.nodes;
         out[i] = write(a);
+      };
+      for (size_t g; (g = next++) + 1 < starts.size();) {
+        engine.say("ucinewgame");
+        for (size_t i = starts[g]; i < starts[g + 1]; i++) put(i, first);
+        for (size_t i = starts[g + 1]; i-- > starts[g];) put(i, 1 - first);
       }
     });
   for (auto& t : pool) t.join();
@@ -216,15 +236,6 @@ std::set<std::string> questions(const std::vector<Answer>& answers, const Judge&
       }
   }
   return keys;
-}
-
-// Whether the second board is the first after one move.
-bool follows(const std::string& before, const std::string& after) {
-  Position p, q;
-  if (!p.setFen(before) || !q.setFen(after)) return false;
-  MoveList legal;
-  p.generateLegal(legal);
-  return std::any_of(legal.begin(), legal.end(), [&](Move m) { return p.after(m).key == q.key; });
 }
 
 // What each move of a game costs, where the judge gives neither side more than nine chances in ten.

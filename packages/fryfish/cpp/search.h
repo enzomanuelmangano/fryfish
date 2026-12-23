@@ -140,7 +140,8 @@ constexpr bool isMate(int score) { return score >= MATE_BOUND || score <= -MATE_
 constexpr int mateIn(int score) { return score > 0 ? (MATE_SCORE - score + 1) / 2 : -(MATE_SCORE + score) / 2; }
 // Scores are in centipawns as people read them: the network learnt them so, +100
 // wins half of the games. This is how one is told to who asked, a little nearer
-// to the truth. A better move never gets a lower score for it.
-int shown(int score);
+// to the truth, by how many men are on the board. A better move never gets a lower
+// score for it.
+int shown(int score, int men);
 
 }  // namespace fry

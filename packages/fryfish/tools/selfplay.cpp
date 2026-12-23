@@ -7,22 +7,12 @@
 #include <thread>
 
 #include "../cpp/search.h"
-#include "sample.h"
+#include "pack.h"
 #ifdef FRYFISH_NETWORK_FILE
 #include "load-network.h"
 #endif
 
 using namespace fry;
-
-static Sample pack(const Position& p, int score) {
-  Sample s{};
-  s.occupied = p.occupied();
-  Bitboard b = s.occupied;
-  for (int i = 0; b; i++) s.pieces[i / 2] |= uint8_t(p.at(popLsb(b)) << (i % 2 * 4));
-  s.score = int16_t(p.side == WHITE ? score : -score);
-  s.side = p.side;
-  return s;
-}
 
 int main(int argc, char** argv) {
   if (argc < 5) return 1;

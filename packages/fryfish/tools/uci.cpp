@@ -59,6 +59,9 @@ int main(int argc, char** argv) {
   // Answers as an analysis does. Without it every node asked for is spent, as a
   // match at equal nodes wants.
   bool explain = true;
+  // All that is asked up to the next `ucinewgame` is one series: nothing is
+  // forgotten in between, and there is room for all of it.
+  bool series = false;
   // Not std::thread, whose stack is as small as the system likes: 128 KB with
   // musl, and a deep endgame overflows it.
   std::optional<Thread> searching;
@@ -76,7 +79,7 @@ int main(int argc, char** argv) {
     if (word == "uci") {
       std::cout << "id name Fryfish\nid author Reactiive\noption name Hash type spin default 16 min 1 max 1024\n"
                    // How a level plays: careless, blur, nodes (cpp/player.h).
-                   "option name Style type string default\noption name Explain type check default true\nuciok" << std::endl;
+                   "option name Style type string default\noption name Explain type check default true\noption name Series type check default false\nuciok" << std::endl;
     } else if (word == "isready") {
       std::cout << "readyok" << std::endl;
     } else if (word == "setoption") {
@@ -84,6 +87,7 @@ int main(int argc, char** argv) {
       in >> word >> name >> word;
       if (name == "MultiPV") in >> lines;
       if (name == "Explain") in >> word, explain = word == "true";
+      if (name == "Series") in >> word, series = word == "true";
 #ifdef FRYFISH_TUNE
       for (const Number& n : numbers())
         if (name == n.name) in >> *n.value, numbersChanged();
@@ -154,7 +158,7 @@ int main(int argc, char** argv) {
       }
       engine.resume();
       // As the module gets ready for a question: the same one gets the same answer.
-      if (fresh) engine.clear(limits.hardNodes);
+      if (fresh) engine.clear(series ? ~0ULL : limits.hardNodes);
       fresh = false;
       if (style) {
         start([&player, position, played, style, seed] {
@@ -167,7 +171,7 @@ int main(int argc, char** argv) {
         const Result r = engine.search(position, played, limits);
         int rank = 0;
         const auto print = [&](const std::vector<Move>& line, int score) {
-          std::cout << "info depth " << r.depth << " multipv " << ++rank << " score " << (isMate(score) ? "mate " : "cp ") << (isMate(score) ? mateIn(score) : shown(score)) << " nodes " << r.nodes << " time " << r.ms << " pv";
+          std::cout << "info depth " << r.depth << " multipv " << ++rank << " score " << (isMate(score) ? "mate " : "cp ") << (isMate(score) ? mateIn(score) : shown(score, popcount(position.occupied()))) << " nodes " << r.nodes << " time " << r.ms << " pv";
           for (Move m : line) std::cout << ' ' << m.uci();
           std::cout << '\n';
         };

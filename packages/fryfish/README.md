@@ -1,6 +1,6 @@
 # fryfish
 
-A small chess engine in C++20 with a neural network inside. It plays at any level from 100 to 3100, and analyses. One thread, no dependencies, about 0.5 MB.
+A small chess engine in C++20 with a neural network inside. It plays at any level from 100 to 3100, and analyses. One thread, no dependencies, about 1.3 MB.
 
 In a React Native app use [`react-native-fryfish`](https://www.npmjs.com/package/react-native-fryfish).
 
@@ -25,6 +25,9 @@ fry::Limits limits;
 limits.lines = 3;
 limits.hardNodes = 3'000'000;
 const fry::Result analysis = player.analyse(*game, limits);
+
+// The same, starting from what the questions of the same name taught before it.
+player.analyse(*game, limits, "a game reviewed");
 ```
 
 ## As a program
