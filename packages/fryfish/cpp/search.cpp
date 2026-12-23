@@ -156,13 +156,13 @@ TranspositionTable::Entry* TranspositionTable::probe(Key key, bool& hit) {
 
 void TranspositionTable::store(Entry* e, Key key, Move m, int score, int eval, int depth, Bound bound, bool pv) {
   const uint16_t tag = uint16_t(key);
-  if (m || e->key != tag) e->move = m;
-  if (bound != EXACT && e->key == tag && (e->ageBound >> 3) == age_ && depth + 4 + 2 * pv <= e->depth) return;
-  e->key = tag;
-  e->score = int16_t(score);
-  e->eval = int16_t(eval);
-  e->depth = uint8_t(std::max(depth, 0));
-  e->ageBound = uint8_t(age_ << 3 | pv << 2 | bound);
+  const bool samePosition = e->key == tag;
+  // No move is not news: the one it had stays.
+  const Move move = samePosition && !m ? e->move : m;
+  // This question already looked at the position, clearly deeper: only a true score is better.
+  const bool deeper = samePosition && e->ageBound >> 3 == age_ && e->depth >= depth + (pv ? 6 : 4);
+  if (deeper && bound != EXACT) e->move = move;
+  else *e = {tag, move, int16_t(score), int16_t(eval), uint8_t(std::max(depth, 0)), uint8_t(age_ << 3 | pv << 2 | bound)};
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +200,7 @@ class Worker {
   int search(int ply, int depth, int alpha, int beta, bool cutNode);
   template <NodeType NODE>
   int quiesce(int ply, int alpha, int beta);
+  bool holdsWithoutPassing(int ply, int depth, int beta);
 
   struct RootMove;
   bool searchRoot(int depth);
@@ -657,12 +658,13 @@ bool Worker::isDraw(const Position& p, int ply) const {
   if (p.insufficientMaterial()) return true;
   if (p.halfmoves >= 100) return !p.inCheck() || hasLegalMove(p);
   // Inside the search one repetition is enough; of the game's own positions it takes two.
-  int seen = 0;
-  const int last = int(keys_.size()) - 1;
-  for (int back = 4; back <= p.halfmoves && back <= last; back += 2) {
-    if (keys_[last - back] != p.key) continue;
-    if (back < ply || ++seen == 2) return true;
-  }
+  const int last = int(keys_.size()) - 1, oldest = std::max(last - p.halfmoves, 0);
+  bool inTheGame = false;
+  for (int at = last - 4; at >= oldest; at -= 2)
+    if (keys_[at] == p.key) {
+      if (inTheGame || at > last - ply) return true;
+      inTheGame = true;
+    }
   return false;
 }
 
@@ -710,6 +712,16 @@ void Worker::learnCorrection(const Position& p, int depth, int difference) {
   learned_.pawns[p.side][p.pawnKey % CORRECTION_SIZE].learn(bonus);
   learned_.pieces[p.side][WHITE][p.pieceKeys[WHITE] % CORRECTION_SIZE].learn(bonus);
   learned_.pieces[p.side][BLACK][p.pieceKeys[BLACK] % CORRECTION_SIZE].learn(bonus);
+}
+
+// Whoever would rather not move, in zugzwang, gains by passing: is the position as good
+// when for most of the way nobody passes? Inside such a look it is not asked again.
+bool Worker::holdsWithoutPassing(int ply, int depth, int beta) {
+  if (nullMoveFrom_) return true;
+  nullMoveFrom_ = ply + depth * 3 / 4;
+  const int score = search<NON_PV>(ply, depth, beta - 1, beta, false);
+  nullMoveFrom_ = 0;
+  return score >= beta;
 }
 
 template <Worker::NodeType NODE>
@@ -762,9 +774,11 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
   f.eval = eval;
   int better = eval;  // the glance, improved by a search result when one applies
   if (hit && !inCheck && known.bound() & (tableScore > eval ? TranspositionTable::LOWER : TranspositionTable::UPPER)) better = tableScore;
-  const bool improving = !inCheck && ((ply >= 2 && frames_[ply - 2].eval != NO_EVAL)   ? eval > frames_[ply - 2].eval
-                                      : (ply >= 4 && frames_[ply - 4].eval != NO_EVAL) ? eval > frames_[ply - 4].eval
-                                                                                       : true);
+  // Better than at the last turn of this side that was not a check, one or two turns ago.
+  int lastTurn = -INFINITE_SCORE;
+  for (int back = 4; back; back -= 2)
+    if (ply >= back && frames_[ply - back].eval != NO_EVAL) lastTurn = frames_[ply - back].eval;
+  const bool improving = !inCheck && eval > lastTurn;
   frames_[ply + 1].killer = Move{};
 
   if (!isPv && !inCheck && !excluded) {
@@ -780,35 +794,29 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     if (depth >= 3 && better >= beta && eval >= beta + TWICE - TWICE_GROWTH * depth && p.hasPieces(p.side) && frames_[ply - 1].move && !isMate(beta) && ply >= nullMoveFrom_) {
       const int r = (TWICE_LESS + TWICE_LESS_GROWTH * depth) / 100 + std::min((better - beta) / TWICE_AHEAD, 3);
       enter(ply, Move{});
-      int score = -search<NON_PV>(ply + 1, depth - r, -beta, -beta + 1, !cutNode);
+      const int score = -search<NON_PV>(ply + 1, depth - r, -beta, -beta + 1, !cutNode);
       leave();
+      const bool won = !stopped_ && score >= beta && (depth < TWICE_CHECKED || holdsWithoutPassing(ply, depth - r, beta));
       if (stopped_) return 0;
-      if (score >= beta) {
-        if (isMate(score)) score = beta;
-        if (nullMoveFrom_ || depth < TWICE_CHECKED) return score;
-        // Deep down, make sure it was not zugzwang.
-        nullMoveFrom_ = ply + 3 * (depth - r) / 4;
-        const int check = search<NON_PV>(ply, depth - r, beta - 1, beta, false);
-        nullMoveFrom_ = 0;
-        if (check >= beta) return score;
-        if (stopped_) return 0;
-      }
+      if (won) return isMate(score) ? beta : score;
     }
     // A capture that wins by far at a lower depth wins here too.
-    const int probBeta = beta + CAPTURE_WINS - CAPTURE_WINS_IMPROVING * improving;
-    if (depth >= 5 && !isMate(beta) && !(hit && known.depth >= depth - 3 && tableScore < probBeta)) {
-      Picker picker(*this, ply, tableMove.isNoisy() ? tableMove : Move{}, true);
-      while (const Move m = picker.next()) {
-        if (!p.exchangeAtLeast(m, probBeta - eval) || !p.isLegal(m)) continue;
+    // Not when a look as deep as this one has already said that it is worth less.
+    const int extra = CAPTURE_WINS - CAPTURE_WINS_IMPROVING * improving, far = beta + extra, reply = depth - 4;
+    const bool saidLess = hit && tableScore < far && known.depth > reply;
+    if (reply > 0 && !isMate(beta) && !saidLess) {
+      Picker captures(*this, ply, tableMove.isNoisy() ? tableMove : Move{}, true);
+      while (const Move m = captures.next()) {
+        if (!p.exchangeAtLeast(m, far - eval) || !p.isLegal(m)) continue;
         enter(ply, m);
-        int score = -quiesce<NON_PV>(ply + 1, -probBeta, -probBeta + 1);
-        if (score >= probBeta) score = -search<NON_PV>(ply + 1, depth - 4, -probBeta, -probBeta + 1, !cutNode);
+        // First what a glance costs, then what a search does: most fall at the first.
+        int theirs = quiesce<NON_PV>(ply + 1, -far, 1 - far);
+        if (theirs <= -far) theirs = search<NON_PV>(ply + 1, reply, -far, 1 - far, !cutNode);
         leave();
         if (stopped_) return 0;
-        if (score >= probBeta) {
-          table_.store(entry, p.key, m, toTable(score, ply), raw, depth - 3, TranspositionTable::LOWER, wasPv);
-          return isMate(score) ? score : score - (probBeta - beta);
-        }
+        if (theirs > -far) continue;
+        table_.store(entry, p.key, m, toTable(-theirs, ply), raw, reply + 1, TranspositionTable::LOWER, wasPv);
+        return isMate(theirs) ? -theirs : -theirs - extra;
       }
     }
   }
@@ -857,15 +865,16 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     // ---- Is this the only good move? Then look further.
     int extension = 0;
     if (depth >= 5 && m == tableMove && !excluded && known.depth >= depth - 3 && known.bound() != TranspositionTable::UPPER && !isMate(tableScore) && ply < 2 * result.depth + 16) {
-      const int singleBeta = tableScore - depth * (wasPv && !isPv ? ONLY_MOVE_ON_LINE : ONLY_MOVE) / 5;
+      // How near to it the others come, seen half as deep.
+      const int near = tableScore - depth * (wasPv && !isPv ? ONLY_MOVE_ON_LINE : ONLY_MOVE) / 5;
       f.excluded = m;
-      const int score = search<NON_PV>(ply, (depth - 1) / 2, singleBeta - 1, singleBeta, cutNode);
+      const int others = search<NON_PV>(ply, (depth - 1) / 2, near - 1, near, cutNode);
       f.excluded = Move{};
       if (stopped_) return 0;
-      if (score < singleBeta) extension = !isPv && score < singleBeta - ONLY_MOVE_TWICE ? 2 : 1;
-      else if (singleBeta >= beta) return singleBeta;  // several moves are too good
-      else if (tableScore >= beta) extension = -2;
-      else if (cutNode) extension = -1;
+      const int behind = near - others;
+      if (behind <= 0 && near >= beta) return near;  // several moves are too good
+      if (behind > 0) extension = 1 + (!isPv && behind > ONLY_MOVE_TWICE);
+      else extension = tableScore >= beta ? -2 : -int(cutNode);  // one of many: a little less for it
     }
 
     const bool checks = enter(ply, m).inCheck();
@@ -913,7 +922,8 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
     if (m != bestMove) (noisy ? triedNoisy : triedQuiets).add(m);
   }
 
-  if (!count) return excluded ? alpha : inCheck ? -MATE_SCORE + ply : DRAW;
+  if (!count && excluded) return alpha;  // the move left out is the only one
+  if (!count) return inCheck ? ply - MATE_SCORE : DRAW;
 
   // ---- Learn from it
   if (best >= beta) {
@@ -930,8 +940,10 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
 
   if (!excluded) {
     const auto bound = best >= beta ? TranspositionTable::LOWER : best > originalAlpha ? TranspositionTable::EXACT : TranspositionTable::UPPER;
-    if (!inCheck && !bestMove.isNoisy() && !isMate(best) && !(bound == TranspositionTable::LOWER && best <= eval) && !(bound == TranspositionTable::UPPER && best >= eval))
-      learnCorrection(p, depth, best - eval);
+    // "At least this" says that the network was wrong only when it said less, "at most" when it said more.
+    const int wrong = best - eval;
+    const bool says = bound == TranspositionTable::EXACT || (bound == TranspositionTable::LOWER ? wrong > 0 : wrong < 0);
+    if (says && !inCheck && !bestMove.isNoisy() && !isMate(best)) learnCorrection(p, depth, wrong);
     table_.store(entry, p.key, bestMove, toTable(best, ply), raw, depth, bound, wasPv);
   }
   return best;

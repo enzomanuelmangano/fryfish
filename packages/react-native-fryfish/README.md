@@ -13,7 +13,7 @@ const move = await engine?.chooseMove(startFen, ['e2e4'], 1200, 42)
 // The three best moves at full strength, with a score or a forced mate.
 const analysis = await engine?.analyze(startFen, ['e2e4'], { lines: 3 })
 
-// One position of a game being reviewed. On the slow cores of an iPhone: twice the time, a quarter of the energy.
+// One position of a game being reviewed, on the slow cores of an iPhone. On a Mac that is twice the time and a little over a quarter of the energy.
 await engine?.analyze(startFen, ['e2e4'], { lines: 2, nodes: 400_000, ms: 4000, background: true })
 
 // The best among some moves only: what else was good, or what is wrong with one.
