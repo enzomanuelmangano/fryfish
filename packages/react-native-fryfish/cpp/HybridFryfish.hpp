@@ -37,10 +37,11 @@ public:
 private:
   struct Job {
     uint64_t ticket;
+    bool canWait; // nobody waits for it: a job for the slow cores
     std::function<void()> run;
   };
 
-  void enqueue(std::function<void()> run);
+  void enqueue(std::function<void()> run, bool canWait = false);
   void work();
   fry::Player& player();
 
@@ -51,6 +52,7 @@ private:
   uint64_t running_ = 0;
   uint64_t stoppedBefore_ = 0; // questions asked before this one are cut short
   bool closing_ = false;
+  fry::Pace pace_;
 
   // Touched by the engine's thread only, except `stop`, which is made for it and
   // reached under the mutex.

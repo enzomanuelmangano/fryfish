@@ -103,21 +103,43 @@ static void stopIsForNow() {
   auto next = engine.analyze(START, {}, AnalysisLimits{1, 60000, 60000, {}, {}});
   auto undisturbed = engine.analyze(START, {}, AnalysisLimits{1, 60000, 60000, {}, {}});
   cut->wait(), next->wait(), undisturbed->wait();
-  CHECK(cut->value.nodes < 1e9 && !cut->value.lines.empty());
+  CHECK(cut->value.nodes < 1e9 && cut->value.ms < 20000 && !cut->value.lines.empty());
   CHECK(next->value.nodes > 10000 && next->value.nodes == undisturbed->value.nodes);
 }
 
-// Where the thread works changes when the answer comes, not what it says.
+// Where the thread works changes when the answer comes, not what it says. And the
+// next question has it back where it was.
 static void background() {
   HybridFryfish engine;
-  auto here = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, false, {}});
-  auto there = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, true, {}});
-  auto again = engine.analyze(START, {"e2e4"}, AnalysisLimits{2, 30000, 60000, {}, {}});
-  here->wait(), there->wait(), again->wait();
+  const auto ask = [&](double nodes, bool background) { return engine.analyze(START, {"e2e4"}, AnalysisLimits{2, nodes, 60000, background, {}}); };
+  auto here = ask(30000, false);
+  here->wait();
+  auto there = ask(30000, true);
+  there->wait();
+  auto again = ask(30000, false);
+  again->wait();
   for (auto* other : {&there, &again}) {
     CHECK((*other)->value.nodes == here->value.nodes && (*other)->value.lines.size() == here->value.lines.size());
     for (size_t i = 0; i < here->value.lines.size(); i++) CHECK((*other)->value.lines[i].moves == here->value.lines[i].moves && (*other)->value.lines[i].score == here->value.lines[i].score);
   }
+#if defined(__APPLE__)
+  CHECK(there->priority < here->priority && again->priority == here->priority);
+  // Someone who waits behind it, or stops it, takes it off the slow cores.
+  auto running = ask(200000, true), queued = ask(1000, true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  auto waiting = ask(1000, false);
+  waiting->wait();
+  auto stopped = ask(1e9, true);
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  engine.stop();
+  stopped->wait();
+  auto last = ask(1000, true);
+  last->wait();
+  for (auto* one : {&running, &queued, &waiting, &stopped}) CHECK((*one)->priority == here->priority);
+  CHECK(last->priority == there->priority);
+#else
+  CHECK(there->priority >= 10); // only a phone, or root, lets it come back
+#endif
 }
 
 // Only the moves asked about get a line, and one that is not legal rejects.
