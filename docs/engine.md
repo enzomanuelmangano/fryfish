@@ -49,8 +49,8 @@ From 0.1.0-beta.3 to now, on the fast cores of a busy Mac, the two asked in turn
 Its teacher says about +5.5 of whatever wins with few men, and games end before a king is left alone. So a queen against a king was worth the same wherever he stood, and a level, which looks at a few hundred positions, went round and round: 2400 mated with a queen 38 times in 100, with a rook 10.
 
 - **Against a king alone a rule speaks in place of the network** (`againstKing`): it is won with a queen, a rook, two bishops, a bishop and a knight; the more so, the nearer he is to the edge (to a corner of the bishop's colour, with a knight) and our king to him. A board where he cannot move, or takes what wins and no pawn is left, is a draw.
-- **Two endings never win, whatever is played, and the network thought they did**: two knights (it said +3.7), and pawns on an edge file with a bishop that does not reach the corner he stands by (+2.4). The same rule calls them draws.
-- **What is told is another scale with 8 men or fewer** (`shown`): there a small advantage came to nothing and a clear one was worth more than it said. From 9 to 13 men the two scales are mixed, so that a piece taken does not change what the same board is worth.
+- **Two endings cannot be won by force, and the network thought they could**: two knights (it said about +3.5), and pawns on an edge file with a bishop that does not reach the corner he stands by (from +0.3 to +3.7). The same rule calls them draws.
+- **What is told is another scale with 8 men or fewer** (`shown`): there a small advantage came to nothing and a clear one was worth more than it said. From 9 to 13 men the two scales are mixed, so that a piece taken changes little of what the same board is worth: 24 centipawns at most.
 
 How often a level wins against a defender who looks at 3,000 positions, from 215 boards of real games with 8 men or fewer where a stronger engine says that one side wins (`ladder won`):
 

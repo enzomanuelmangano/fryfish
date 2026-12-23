@@ -36,7 +36,7 @@ Scores are centipawns for the side that moves: +100 wins half of the games. `sto
 ## Install
 
 ```sh
-bun add react-native-fryfish react-native-nitro-modules
+bun add react-native-fryfish@beta react-native-nitro-modules
 ```
 
 Then a new native build. It has native code, so it does not run in Expo Go.

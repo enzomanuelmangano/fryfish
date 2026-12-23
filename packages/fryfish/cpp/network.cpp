@@ -142,8 +142,8 @@ class Unpacker {
 // Against a king alone the network says the same wherever he stands: games end before
 // that, and with few positions to look at nobody would find the mate. The way is known:
 // he goes to the edge, or to a corner of the bishop's colour when a knight helps it, and
-// our king comes near. Two things are known never to win, and the network does not know
-// them: two knights, and pawns on an edge file whose corner he stands by, with no bishop
+// our king comes near. Two things cannot be won by force, and the network does not know
+// it: two knights, and pawns on an edge file whose corner he stands by, with no bishop
 // that reaches it. Nothing when what is left does not decide by itself.
 constexpr int WON = 2000, TO_THE_EDGE = 60, KING_AWAY = 20;
 

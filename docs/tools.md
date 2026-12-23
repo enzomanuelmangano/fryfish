@@ -20,7 +20,7 @@ cd packages/fryfish/tools
 | `tests/puzzles.cpp` | 1,500 Lichess puzzles (CC0), from 500 to 3000, each move asked from an empty memory: at least 95.5% |
 | `example/` | the packed `react-native-fryfish` in a real app, asked the same questions as `answers.json` |
 
-On every push CI runs them on x86, arm, Mac and 32 bits, watches memory and threads, and runs the app on an iOS simulator and an Android emulator. On a pull request the new engine also plays the old one, 1,000 games: it fails when it measures more than 20 points weaker, so 30 points are caught 7 times in 8, and 10 points once in 8.
+On every push CI runs them on x86, arm and 32 bits, watches memory and threads, and runs the app on an Android emulator. All of it on Linux: GitHub can take hours to find a Mac. The app on an iOS simulator is `ios.yml`, which starts when the bridge or the example change on `main`, or by hand, and holds nothing up. On a pull request the new engine also plays the old one, 1,000 games: it fails when it measures more than 20 points weaker, so 30 points are caught 7 times in 8, and 10 points once in 8.
 
 A change that is meant to move the answers: `build/answers > tests/answers.json`, and raise the share of puzzles in `ci.yml` if it went up.
 
