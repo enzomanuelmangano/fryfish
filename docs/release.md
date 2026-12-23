@@ -4,6 +4,7 @@ Same system as pressto and ennio: `release-it` on your computer makes the versio
 
 ## A release
 
+0. After a change to the network, the search or `player.cpp`: `cpp/levels.h` calibrated again (`tools.md`, The levels). Nothing checks it.
 1. `bun run release` (a beta: `bun run release --preRelease=beta`). It runs the tests, changes the version of both packages, commits `chore: release <version>`, tags and pushes, and writes the GitHub release.
 2. Approve the `release` environment in the Actions run. It publishes.
 

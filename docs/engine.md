@@ -32,7 +32,7 @@ A question is short, but a game being reviewed is 40 to 120 of them in a row, an
 From 0.1.0-beta.3 to now, on the fast cores of a busy Mac, the two asked in turns. A review of 60 positions goes from 60 J to 46, and to 13 with `background`.
 
 - **An analysis ends when more of it would only say the same** (`Worker::isSettled`). The longer the best move has stood, the calmer the scores, the further behind the second line and the more decided the game, the smaller the part of the budget that is enough: from 20% to 85%. The rule comes from 10,000 positions followed depth by depth to the end of their budget. The best move is then another one in about 1 position in 100, and as good. Hard puzzles say what it is worth: with a budget of 400,000 it spends 175,000 on them and misses 7 of 1,500, a budget of 175,000 misses 18, and all the 400,000 miss 4.
-- **`background` moves the thread to the slow cores**: the same answers for a little over a quarter of the energy, in twice the time. For a series nobody waits for one by one.
+- **`background` moves the thread to the slow cores**: the same answers for a little over a quarter of the energy, in twice the time. That is Apple's systems, measured on a Mac. Android chooses the cores itself: there the thread only gives way to the others, and what that saves is not measured. For a series nobody waits for one by one: iOS can keep the slow cores waiting for as long as it likes, in Low Power Mode above all, so a question without `background`, or `stop`, takes the thread off them at once (`Pace`).
 - **A position costs a tenth less energy**, though more is done to try the good move first. The network's sums take fewer instructions, the hash table is asked for a position before the move to it is made, it keeps the network's opinion of positions that end at once and come back, and a list of moves is not cleared before it is filled.
 
 ## Lines: what they show is true
@@ -49,6 +49,7 @@ From 0.1.0-beta.3 to now, on the fast cores of a busy Mac, the two asked in turn
 - **The noise belongs to the position** (a hash of its key and the seed), not to the moment: the search stays consistent, and game + level + seed always give the same move.
 - **Weakness must be smooth or it cannot be calibrated.** The first design (choose among the best few lines with a margin) had plateaus (54 draws in 60) and cliffs (+708) between neighbours. Noise in the evaluation has neither.
 - **`levels.h` is measured, never edited.** Run `calibrate.py` after any change to network, search or player: each moves every level. Then `ladder levels 400` to check.
+- **It is older than this search: calibrate before a release.** The same level against itself in 0.1.0-beta.3, 200 games each: 800 is 63 points stronger (± 45), 1200 175 (± 54), 1500 301 (± 62), 2000 338 (± 66), 2500 153 (± 41).
 - The scale is the yardstick's, from 1450 to 2900. **It gets positions, not time**: short of them on a busy computer it plays below its rating. Above 2900 it would need millions a move, so the line through the results goes on. Below, it goes on at the same length: nothing measures 600 honestly, so those are "this much weaker", not a human rating.
 - The first 10 plies always carry a little noise, so two games differ.
 - One seed is one game, in the app and in the tools. The careless roll also mixes in the move number, and `glance` takes a board already seen for a draw: without either a weak level drew won endings by playing the same move three times.
@@ -57,7 +58,7 @@ From 0.1.0-beta.3 to now, on the fast cores of a busy Mac, the two asked in turn
 
 - `score` is in centipawns as chess players read them: +100 wins half of the games, the definition Stockfish uses. The network learnt it that way.
 - The teacher's quick look (2,000 positions) is shy about real advantages, above all with few pieces: its 256 is 433 after a million. `tools/deepen.cpp` puts the labels on the deep scale before training. Without it the bar was late between +100 and +500.
-- **The score of an answer counts every depth, not only the last** (`Worker::weigh`). From one depth to the next it moves by 14 centipawns, and part of that is chance: the next step tends to undo it. What is told goes a quarter of the way towards each new depth and is never more than 25 centipawns from the last. The moves do not change; what a move of a game costs, the score before it less the one after, is a tenth nearer to the truth, as if the search had three times the positions.
+- **The score of an answer counts every depth, not only the last** (`Worker::weigh`). From one depth to the next it moves by 14 centipawns, and part of that is chance: the next step tends to undo it. What is told goes a quarter of the way towards each new depth and is never more than 25 centipawns from the last. The moves do not change; what a move of a game costs is the score before it less the one after, and there two such errors add up.
 - What was still missing is added on the way out (`shown`): up to 55 centipawns when a side is clearly better, up to 110 fewer when it is winning. It is the same at every budget, never changes the order of two moves, and the search does not see it. Measure it again after a new network.
 
 Against Stockfish with 4 million positions a question, on 1,000 boards, one for each game (CC0). "Lost" is the winning chance the best move throws away.
@@ -75,7 +76,7 @@ Against Stockfish with 4 million positions a question, on 1,000 boards, one for 
 | 3 × 3,000,000 | 0.1.0-beta.3 | 2,964,200 | 0.39 | 1.4% | 0.4% | 2.14 | 99.0% |
 | | now | 2,358,600 | 0.42 | 1.0% | 0.3% | 1.94 | 98.9% |
 
-The advice is as good with fewer positions: five boards in a thousand either way are chance. What is still lost is for the network to find: from 400,000 positions to 3,000,000 it hardly changes. The bar is 0.2 points nearer everywhere, and that is not chance (± 0.1). A line that says it wins material is right 7 times in 10, as before; with 100,000 positions it says so twice as often, because lines no longer stop short.
+The advice is as good with fewer positions: five boards in a thousand either way are chance. What is still lost is for the network to find: from 400,000 positions to 3,000,000 it hardly changes. The bar is 0.2 points nearer at every budget (± 0.13), all of it where a side is winning, 3 to 7 pawns ahead. On 3,783 boards that follow each other in games, with 2 × 600,000, it is 0.06 ± 0.06 nearer: 0.5 where a side is winning, and 0.3 ± 0.14 farther where it is 1 to 3 pawns ahead. With 8 men or fewer and nobody winning it is 0.7 ± 0.4 farther with 1 × 400,000 (302 endings), half because the search ends early and half for what `shown` adds. A line that says it wins material is right 7 times in 10, as before; with 100,000 positions it says so twice as often, because lines no longer stop short.
 
 What a move of a game costs, on 2,369 moves with 2 × 600,000 positions allowed, is off by 4.41 points, from 4.85 in 0.1.0-beta.3 (-0.43 ± 0.16), with a fifth fewer positions. Points of winning chance between two who punish everything (`strictChance` in `tools/exam.cpp`).
 
@@ -106,8 +107,8 @@ Kept, each against the engine before it, memory emptied before every move:
 | --- | --- | --- | --- |
 | The numbers of the search, moved by its own games (`tools/tune.sh`) | +97 ± 13 | +22 ± 12 | +1% |
 | The order of the moves, learnt from its own searches (`tools/order.sh`) | +72 ± 14 | +51 ± 13 | +5% |
-| A quiet move that gives check is not given up with the others | | +20 ± 16 | +4% |
-| The three together, with the next network | +237 ± 21 | +132 ± 21 | +17% |
+| A quiet move that gives check is not given up with the others (measured with another network) | | +20 ± 16 | +4% |
+| Everything, against 0.1.0-beta.3 | +155 ± 20 | +69 ± 21 | -11% |
 
 - **What a gain at 8,000 positions is worth at 400,000 has to be measured there.** The tuned numbers give +97 at 8,000, +22 at 40,000 and +2 ± 18 at 200,000; credit to the quiet move before a node that failed low gave +22 at 8,000 and -5 ± 15 at 40,000.
 - **Twice the positions take 0.15 to 0.2 points off the error of what a move costs, which is about 4.** So a change of the search that makes them worth 10% more cannot be seen there, and a third of the squared error was chance, now a sixth: that is why the score counts every depth.

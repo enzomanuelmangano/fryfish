@@ -9,7 +9,7 @@ set -euo pipefail
 boards=$(realpath "$1")
 threads=${2:-5}
 cd "$(dirname "$0")"
-out=../build/order
+out=../build/ordering
 mkdir -p "$out"
 case "$(uname -m)" in arm64 | aarch64) cpu=-mcpu=native ;; *) cpu=-march=native ;; esac
 core=../cpp

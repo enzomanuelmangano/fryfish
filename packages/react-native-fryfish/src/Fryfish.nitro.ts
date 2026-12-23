@@ -13,18 +13,23 @@ export interface ChosenMove {
   ms: number
 }
 
-/** Where an analysis ends: at the first of the limits it reaches. */
+/**
+ * Where an analysis ends at the latest: at the first of the limits it reaches.
+ * It ends sooner when more of it would only say the same.
+ */
 export interface AnalysisLimits {
   /** How many of the best moves get a line, 1 to 10. Default 1. */
   lines?: number
-  /** Positions to look at. The same number gives the same answer on every phone. Default 3,000,000. */
+  /** Positions to look at, at most. The same number gives the same answer on every phone. Default 3,000,000. */
   nodes?: number
   /** A ceiling in milliseconds, for slow phones. Default 4000. */
   ms?: number
   /**
    * For a long series nobody waits for one by one, such as a game being
-   * reviewed: works on the slow cores of the phone, where the same answer takes
-   * about twice the time and a quarter of the energy. Leave room in `ms`.
+   * reviewed. On iOS it works on the slow cores: the same answer in about twice
+   * the time, for a quarter of the energy (measured on a Mac), until a question
+   * that is not `background` comes to wait behind it. On Android it only gives
+   * way to other work, on the core the system chooses. Leave room in `ms`.
    * Default false.
    */
   background?: boolean
@@ -32,7 +37,9 @@ export interface AnalysisLimits {
    * Choose among these moves only, in UCI: what else was good, or what is wrong
    * with one of them. Asked right after an analysis of the same position it
    * starts from what that one learnt, and 5,000 `nodes` say as much as 20,000
-   * from nothing. A move that is not legal rejects. Default all of them.
+   * from nothing. So its answer also depends on what was asked about the position
+   * since then: the same question again can say something else. A move that is
+   * not legal rejects. Default all of them, as with an empty list.
    */
   among?: string[]
 }
