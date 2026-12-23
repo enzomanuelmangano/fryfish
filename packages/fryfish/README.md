@@ -34,4 +34,4 @@ cmake -B build && cmake --build build
 build/fryfish-uci
 ```
 
-It speaks UCI, so it works in any chess interface.
+It speaks UCI, so it works in any chess interface. `searchmoves` and `MultiPV` are there; `Explain` off spends every position it is given, as a match wants.

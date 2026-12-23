@@ -19,10 +19,12 @@ by some 50 points; not a straight line, because two engines of different
 families do not climb side by side. Below the yardstick's range a point of the
 road is a point of rating, which is what its distances are.
 
-About two hours on ten cores.
+About two hours on ten cores. Fewer --games and --anchor-games take less, and
+leave each level less sure.
 """
 import argparse
 import math
+import os
 import pathlib
 import re
 import subprocess
@@ -57,21 +59,38 @@ def elo(rate, games):
 GAP = r"([+-]\d+) ±"
 
 
-def distances(args, styles):
+class Known:
+    """What an earlier run found, in the order this one asks for it again."""
+
+    def __init__(self, path):
+        self.path = path
+        self.lines = path.read_text().splitlines() if path and path.exists() else []
+
+    def next(self, word, play):
+        """The next line with this word in it: from the log, or by playing."""
+        for i, line in enumerate(self.lines):
+            if word in line:
+                del self.lines[: i + 1]
+                return line
+        line = play()
+        print(line, flush=True)
+        if self.path:
+            with self.path.open("a") as log:
+                log.write(line + "\n")
+        return line
+
+
+def distances(args, styles, known):
     """Points from each style to the next."""
-    if args.log:
-        steps = [float(re.findall(GAP, line)[0]) for line in args.log.read_text().splitlines() if "total" in line]
-        if len(steps) != len(styles) - 1:
-            raise SystemExit(f"{args.log} has {len(steps)} steps, not {len(styles) - 1}")
-        return steps
     steps = []
     for low, high in zip(styles, styles[1:]):
         # A deep search costs more: fewer games there, where a step is also smoother.
-        games = max(160, round(args.games * min(1, 20_000 / high[2]) ** 0.6))
+        games = min(max(args.games * 2 // 15, round(args.games * (20_000 / high[2]) ** 0.6)), 8 * args.games)
         words = f"{text(low)} {text(high)}".split()
-        out = subprocess.run([f"{args.build}/ladder", "styles", str(games), *words], check=True, capture_output=True, text=True).stdout
-        print(out.strip(), flush=True)
-        steps.append(float(re.findall(GAP, out)[0]))
+        command = [f"{args.build}/ladder", "styles", str(games), *words]
+        threads = {**os.environ, "THREADS": str(args.concurrency)}
+        line = known.next("total", lambda: subprocess.run(command, check=True, capture_output=True, text=True, env=threads).stdout.strip())
+        steps.append(float(re.findall(GAP, line)[0]))
     return steps
 
 
@@ -112,14 +131,10 @@ def between(points, x):
     return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
 
 
-def anchors(args, to_x):
+def anchors(args, to_x, known):
     """Where the yardstick stands on the road, at each of its ratings: first by
     guess, then by asking the place the results point to. Only close matches
     say where it is."""
-    if args.log:
-        played = re.findall(r"yardstick (\d+): (-?\d+) on the road is ([+-]\d+)", args.log.read_text())
-        if played:
-            return [(int(rating), int(guess) - int(ahead)) for rating, guess, ahead in played if abs(int(ahead)) <= 200]
     results = []
     lowest, highest = to_x[0][0], to_x[-1][0]
     guess = highest - (3100 - min(ANCHORS))
@@ -127,8 +142,8 @@ def anchors(args, to_x):
         close = 0
         for _ in range(5):
             guess = min(max(guess, lowest), highest)
-            ahead = against(args, road(between(to_x, guess), args.top), rating)
-            print(f"yardstick {rating}: {guess:.0f} on the road is {ahead:+.0f}", flush=True)
+            line = known.next("yardstick", lambda: f"yardstick {rating}: {guess:.0f} on the road is {against(args, road(between(to_x, guess), args.top), rating):+.0f}")
+            ahead = int(line.split()[-1])
             if abs(ahead) <= 200:
                 results.append((rating, guess - ahead))
                 close += 1
@@ -147,17 +162,18 @@ def main():
     parser.add_argument("--games", type=int, default=1200)
     parser.add_argument("--anchor-games", type=int, default=120)
     parser.add_argument("--concurrency", type=int, default=5)
-    parser.add_argument("--log", type=pathlib.Path, help="what an earlier run printed: its games are not played again")
+    parser.add_argument("--log", type=pathlib.Path, help="every result is written here, and the ones already here are not played again: stopped, the same command goes on")
     args = parser.parse_args()
 
     xs = [i / (RUNGS - 1) for i in range(RUNGS)]
-    steps = distances(args, [road(x, args.top) for x in xs])
+    known = Known(args.log)
+    steps = distances(args, [road(x, args.top) for x in xs], known)
     climbed = [0.0]
     for step in steps:
         climbed.append(climbed[-1] + max(step, 1.0))  # the road only goes up
     to_x = list(zip(climbed, xs))
 
-    results = anchors(args, to_x)  # (rating, place on the road)
+    results = anchors(args, to_x, known)  # (rating, place on the road)
     at = curve(results)
     for rating, place in results:
         print(f"  {rating}: {place - at(rating):+.0f} from the curve")

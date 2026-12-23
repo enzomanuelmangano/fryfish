@@ -23,7 +23,7 @@ constexpr size_t ROOK_TABLE_SIZE = 102400;
 Bitboard bishopTable[BISHOP_TABLE_SIZE];
 Bitboard rookTable[ROOK_TABLE_SIZE];
 
-Bitboard walk(Square s, Bitboard occupied, const int steps[4][2]) {
+FRYFISH_SMALL Bitboard walk(Square s, Bitboard occupied, const int steps[4][2]) {
   Bitboard result = 0;
   for (int d = 0; d < 4; d++) {
     int f = fileOf(s) + steps[d][0];
@@ -79,7 +79,7 @@ constexpr Bitboard ROOK_FACTORS[64] = {
     0x8002002004100802ULL, 0x30010002084C0007ULL, 0x0888221800813004ULL, 0x4000002840840112ULL,
 };
 
-void initMagics(Magic (&magics)[64], const Bitboard (&factors)[64], Bitboard* table, const int steps[4][2]) {
+FRYFISH_SMALL void initMagics(Magic (&magics)[64], const Bitboard (&factors)[64], Bitboard* table, const int steps[4][2]) {
   for (Square s = 0; s < 64; s++) {
     const Bitboard rankEdges = (RANK_1 | RANK_1 << 56) & ~(RANK_1 << 8 * rankOf(s));
     const Bitboard fileEdges = (FILE_A | FILE_H) & ~(FILE_A << fileOf(s));
@@ -98,7 +98,7 @@ void initMagics(Magic (&magics)[64], const Bitboard (&factors)[64], Bitboard* ta
   }
 }
 
-void initTables() {
+FRYFISH_SMALL void initTables() {
   for (Square s = 0; s < 64; s++) {
     const int f = fileOf(s), r = rankOf(s);
     const auto add = [&](Bitboard& set, int df, int dr) {

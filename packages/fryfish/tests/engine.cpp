@@ -98,6 +98,14 @@ static void draws() {
   CHECK(player.analyse(game("8/8/4k3/8/8/3BK3/8/8 w - - 0 1"), nodes(20000)).score == 0);
   // The fifty-move rule is one move away and nothing can be taken.
   CHECK(player.analyse(game("8/8/4k3/8/8/3RK3/8/8 w - - 99 80"), nodes(20000)).score == 0);
+  // A mate that comes after it is none.
+  Limits limits;
+  limits.hardNodes = 60000;
+  for (const char* fen : {"8/1R6/8/3K4/8/8/8/6k1 b - - 80 60", "2K5/8/6k1/8/8/2R5/8/8 w - - 81 60", "8/8/7k/8/3Q4/8/8/7K b - - 80 60", "8/8/8/8/2R5/8/8/K5k1 b - - 74 60"}) {
+    const Game g = game(fen);
+    const int score = player.analyse(g, limits).score;
+    CHECK(!isMate(score) || g.position.halfmoves + MATE_SCORE - std::abs(score) <= 100);
+  }
 }
 
 // The line it answers with can be played.
@@ -155,7 +163,6 @@ static void severalLines() {
   for (const char* fen : {Position::START, "r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9", "6k1/5ppp/8/8/8/8/5PPP/3RR1K1 w - - 0 1", "7k/8/8/8/8/8/r7/7K w - - 0 1"}) {
     for (uint64_t budget : {1000, 30000}) {
       const Game g = game(fen);
-      player.engine().clear();
       Limits l = nodes(budget);
       l.lines = 3;
       const Result r = player.analyse(g, l);
@@ -281,12 +288,144 @@ static void onlyMove() {
   Player player;
   const Result played = player.analyse(forced, nodes(200000));
   CHECK(played.best().uci() == "g8h8" && played.nodes < 20000);
-  player.engine().clear();
   Limits limits;
-  limits.hardNodes = 200000;
+  limits.hardNodes = 600000;
   limits.lines = 3;
   const Result read = player.analyse(forced, limits);
   CHECK(read.best().uci() == "g8h8" && read.depth > 8 && read.score > 0);
+}
+
+// An analysis ends when more of it would only say the same: at the same place
+// every time, and soon when there is nothing to choose.
+static void settled() {
+  Player player;
+  Limits limits;
+  limits.hardNodes = 400000;
+  const auto ask = [&](const char* fen) { return player.analyse(game(fen), limits); };
+  const char* takeBack = "4k3/pppq1ppp/8/8/8/8/PPP2PPP/3RK3 w - - 0 1";
+  const Result a = ask(takeBack), b = ask(takeBack);
+  CHECK(a.best().uci() == "d1d7" && a.nodes < 250000);
+  CHECK(a.nodes == b.nodes && a.score == b.score && a.line == b.line);
+  CHECK(ask(Position::START).nodes <= 400000);
+}
+
+// The best among some moves: only those, best first. Right after the whole position
+// was analysed it starts from there, and otherwise from nothing, so that what was
+// asked before that does not matter.
+static void among() {
+  const Game g = game("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR w KQkq - 4 4");
+  Player player;
+  Limits all, some;
+  all.hardNodes = 60000;
+  some.hardNodes = 20000;
+  some.lines = 5;
+  for (const char* m : {"a2a3", "d2d3", "f3f7"}) some.among.push_back(g.position.parse(m));
+  const Result alone = player.analyse(g, some);
+  const Result best = player.analyse(g, all), after = player.analyse(g, some), again = player.analyse(g, some);
+  for (const Result* r : {&alone, &after}) {
+    CHECK(r->best().uci() == "f3f7" && r->score == MATE_SCORE - 1 && r->others.size() == 2);
+    for (const Line& line : r->others) CHECK(std::count(some.among.begin(), some.among.end(), line.moves[0]) == 1 && line.moves[0] != r->best());
+  }
+  CHECK(best.best().uci() == "f3f7" && again.score == after.score);
+  // A position asked about whole never starts from what a few of its moves taught.
+  const Result whole = player.analyse(g, all);
+  CHECK(whole.nodes == best.nodes && whole.score == best.score && whole.line == best.line);
+  // Another position in between, or a level's move: from nothing again.
+  player.analyse(game(Position::START), all);
+  const Result far = player.analyse(g, some);
+  player.analyse(g, all);
+  player.choose(g, styleOf(1200), 1, INT64_MAX);
+  const Result blurred = player.analyse(g, some);
+  for (const Result* r : {&far, &blurred}) CHECK(r->nodes == alone.nodes && r->line == alone.line && r->others[0].score == alone.others[0].score);
+  // The same board nearer to the fifty-move rule is another question: a mate that was
+  // there comes too late.
+  const Game early = game("8/8/8/1K6/8/7k/8/3R4 w - - 0 60"), late = game("8/8/8/1K6/8/7k/8/3R4 w - - 88 60");
+  Limits few;
+  few.hardNodes = 5000;
+  MoveList legal;
+  late.position.generateLegal(legal);
+  few.among.assign(legal.begin(), legal.end());
+  const Result fresh = Player().analyse(late, few);
+  player.analyse(early, all);
+  const Result near = player.analyse(late, few);
+  CHECK(near.nodes == fresh.nodes && near.score == fresh.score && near.line == fresh.line);
+  CHECK(!isMate(near.score) || MATE_SCORE - std::abs(near.score) <= 12);
+}
+
+// A mate is shown to its last move, and any other line far enough to say what it wins.
+static void wholeLines() {
+  Player player;
+  Limits limits;
+  limits.lines = 2;
+  limits.hardNodes = 300000;
+  int mates = 0;
+  for (const char* fen : {"6k1/5ppp/8/8/8/8/5PPP/3RR1K1 w - - 0 1", "r5rk/5p1p/5R2/4B3/8/8/7P/7K w - - 0 1", "8/8/8/4k3/8/8/8/3QK3 w - - 0 1", "8/8/8/8/3k4/8/r6r/4K3 b - - 0 1", "4k3/pppq1ppp/8/8/8/8/PPP2PPP/3RK3 w - - 0 1", "r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3"}) {
+    const Game g = game(fen);
+    const Result r = player.analyse(g, limits);
+    std::vector<Line> all = {{r.line, r.score}};
+    all.insert(all.end(), r.others.begin(), r.others.end());
+    for (const Line& line : all) {
+      Position p = g.position;
+      for (Move m : line.moves) {
+        CHECK(p.isPseudoLegal(m) && p.isLegal(m));
+        p = p.after(m);
+      }
+      MoveList legal;
+      p.generateLegal(legal);
+      if (!isMate(line.score)) {
+        CHECK(line.moves.size() >= 14 || !legal.size || p.insufficientMaterial());
+        continue;
+      }
+      mates++;
+      CHECK(!legal.size && p.inCheck() && int(line.moves.size()) == MATE_SCORE - std::abs(line.score));
+    }
+  }
+  CHECK(mates >= 6);
+  // Mates far away, some found through the hash table: whoever is mated, the number
+  // of half moves is odd for the side that mates and even for the other.
+  limits.lines = 4;
+  limits.hardNodes = 60000;
+  for (const char* fen : {"8/n7/P4bk1/1b2p3/8/6p1/8/5K2 w - - 3 56", "3rQ3/2P5/5PK1/8/8/2k5/4p2p/8 b - - 90 60", "8/1Q6/8/8/8/6K1/2k5/8 w - - 0 60", "8/8/8/1K6/8/7k/8/3R4 w - - 0 60"}) {
+    const Result r = player.analyse(game(fen), limits);
+    std::vector<int> scores = {r.score};
+    for (const Line& line : r.others) scores.push_back(line.score);
+    for (int score : scores) CHECK(!isMate(score) || (MATE_SCORE - std::abs(score)) % 2 == (score > 0));
+  }
+}
+
+// An answer that explains does not take the last depth at its word: its scores go a
+// quarter of the way towards each new one, and stay within 25 centipawns of the
+// last. A move to play is chosen by the last depth alone.
+static void everyDepthCounts() {
+  Engine engine;
+  for (const char* fen : {"r1bq2k1/3n1p1p/p5p1/1p6/4n3/2P2NB1/PP2pPPP/R1Q1K2R b KQ - 1 16", "r1b2rk1/ppp1q1pp/3pnn2/6B1/2P5/2PQ1NP1/P3PPBP/R4RK1 b - - 6 14"}) {
+    const Game g = game(fen);
+    const auto ask = [&](int depth, bool explain) {
+      engine.clear();
+      Limits limits;
+      limits.depth = depth;
+      limits.explain = explain;
+      limits.lines = 2;
+      const Result r = engine.search(g.position, g.played, limits);
+      return std::pair<int, int>(r.score, r.others[0].score);
+    };
+    double first = 0, second = 0;
+    for (int depth = 1; depth <= 9; depth++) {
+      const auto [a, b] = ask(depth, false);
+      CHECK(!isMate(a) && !isMate(b));
+      first = depth == 1 ? a : std::clamp(first + (a - first) / 4, a - 25., a + 25.);
+      second = depth == 1 ? b : std::min(first, std::clamp(second + (b - second) / 4, b - 25., b + 25.));
+    }
+    const auto [a, b] = ask(9, true);
+    CHECK(std::abs(a - first) < 2 && std::abs(b - second) < 2 && a >= b);
+  }
+}
+
+// What is told about a score never puts two of them the other way round, says the
+// same to both sides, and leaves draws and mates alone.
+static void told() {
+  for (int score = 1; score < INFINITE_SCORE; score++) CHECK(shown(score) >= shown(score - 1) && shown(-score) == -shown(score));
+  for (int score : {0, MATE_SCORE, MATE_SCORE - 9, MATE_BOUND, -MATE_BOUND}) CHECK(shown(score) == score);
 }
 
 int main() {
@@ -305,6 +444,11 @@ int main() {
   cannotOverflow();
   anyInput();
   onlyMove();
+  settled();
+  among();
+  wholeLines();
+  everyDepthCounts();
+  told();
   std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
   return failures ? 1 : 0;
 }

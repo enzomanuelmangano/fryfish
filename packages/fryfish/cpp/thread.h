@@ -8,6 +8,9 @@
 
 #if defined(__APPLE__)
 #include <pthread/qos.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace fry {
@@ -42,6 +45,45 @@ class Thread {
   std::function<void()> body_;
   pthread_t handle_{};
   bool running_ = false;
+};
+
+// Where a thread works: on the slow cores, which take twice the time and a quarter of
+// the energy, or wherever it answers soonest. Linux and Android choose the cores
+// themselves: there it only gives way to other threads. One call at a time.
+class Pace {
+ public:
+  // By the thread itself, before what it does next and after it.
+  void set(bool sparing) {
+#if defined(__APPLE__)
+    thread_ = pthread_self();
+    pthread_set_qos_class_self_np(sparing ? QOS_CLASS_BACKGROUND : QOS_CLASS_USER_INITIATED, 0);
+    if (hurried_) pthread_override_qos_class_end_np(std::exchange(hurried_, nullptr));
+#elif defined(__linux__)
+    if (sparing && !sparing_) thread_ = gettid(), usual_ = getpriority(PRIO_PROCESS, id_t(thread_));
+    if (sparing != sparing_) setpriority(PRIO_PROCESS, id_t(thread_), sparing ? 10 : usual_);
+#endif
+    sparing_ = sparing;
+  }
+  // By any other: someone waits for the end of what it does. The slow cores can be
+  // late for as long as the system likes, in Low Power Mode above all.
+  void hurry() {
+    if (!std::exchange(sparing_, false)) return;
+#if defined(__APPLE__)
+    hurried_ = pthread_override_qos_class_start_np(thread_, QOS_CLASS_USER_INITIATED, 0);
+#elif defined(__linux__)
+    setpriority(PRIO_PROCESS, id_t(thread_), usual_);
+#endif
+  }
+
+ private:
+  bool sparing_ = false;
+#if defined(__APPLE__)
+  pthread_t thread_{};
+  pthread_override_t hurried_ = nullptr;
+#elif defined(__linux__)
+  pid_t thread_ = 0;
+  int usual_ = 0;
+#endif
 };
 
 }  // namespace fry

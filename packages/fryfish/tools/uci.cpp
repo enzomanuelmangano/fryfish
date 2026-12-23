@@ -55,6 +55,10 @@ int main(int argc, char** argv) {
   std::optional<Style> style;
   uint64_t seed = std::random_device{}();
   int lines = 1;
+  bool fresh = true;
+  // Answers as an analysis does. Without it every node asked for is spent, as a
+  // match at equal nodes wants.
+  bool explain = true;
   // Not std::thread, whose stack is as small as the system likes: 128 KB with
   // musl, and a deep endgame overflows it.
   std::optional<Thread> searching;
@@ -72,21 +76,31 @@ int main(int argc, char** argv) {
     if (word == "uci") {
       std::cout << "id name Fryfish\nid author Reactiive\noption name Hash type spin default 16 min 1 max 1024\n"
                    // How a level plays: careless, blur, nodes (cpp/player.h).
-                   "option name Style type string default\nuciok" << std::endl;
+                   "option name Style type string default\noption name Explain type check default true\nuciok" << std::endl;
     } else if (word == "isready") {
       std::cout << "readyok" << std::endl;
     } else if (word == "setoption") {
       std::string name;
       in >> word >> name >> word;
       if (name == "MultiPV") in >> lines;
+      if (name == "Explain") in >> word, explain = word == "true";
+#ifdef FRYFISH_TUNE
+      for (const Number& n : numbers())
+        if (name == n.name) in >> *n.value, numbersChanged();
+#endif
       Style s;
       if (name == "Style") {
         if (in >> s.careless >> s.blur >> s.nodes) style = s;
         else style.reset();  // any other word: at full strength again
       }
+#ifdef FRYFISH_TUNE
+    } else if (word == "numbers") {
+      for (const Number& n : numbers()) std::cout << "number " << n.name << ' ' << *n.value << ' ' << n.low << ' ' << n.high << ' ' << n.step << '\n';
+      std::cout << "numbersok" << std::endl;
+#endif
     } else if (word == "ucinewgame") {
       finish();
-      engine.clear();
+      fresh = true;
       seed++;  // one seed is one game
     } else if (word == "position") {
       finish();
@@ -114,10 +128,16 @@ int main(int argc, char** argv) {
       }
       Limits limits;
       limits.lines = lines;
+      limits.explain = explain;
       int64_t time[2] = {-1, -1}, increment[2] = {0, 0};
       while (in >> word) {
+        if (const Move m = position.parse(word)) {  // after `searchmoves`
+          limits.among.push_back(m);
+          continue;
+        }
+        if (word == "searchmoves" || word == "infinite") continue;
         int64_t v = 0;
-        if (word != "infinite") in >> v;
+        in >> v;
         if (word == "wtime") time[0] = v;
         if (word == "btime") time[1] = v;
         if (word == "winc") increment[0] = v;
@@ -128,10 +148,14 @@ int main(int argc, char** argv) {
       }
       if (time[position.side] >= 0) {
         const int64_t left = std::max<int64_t>(time[position.side] - 30, 1), inc = increment[position.side];
+        limits.explain = false;
         limits.softMs = std::min(left / 30 + inc * 3 / 5, left / 2);
         limits.hardMs = std::min(left / 8 + inc, left * 7 / 10) + 1;
       }
       engine.resume();
+      // As the module gets ready for a question: the same one gets the same answer.
+      if (fresh) engine.clear(limits.hardNodes);
+      fresh = false;
       if (style) {
         start([&player, position, played, style, seed] {
           const Choice c = player.choose({position, played, (position.fullmove - 1) * 2 + position.side}, *style, seed, INT64_MAX);
@@ -143,7 +167,7 @@ int main(int argc, char** argv) {
         const Result r = engine.search(position, played, limits);
         int rank = 0;
         const auto print = [&](const std::vector<Move>& line, int score) {
-          std::cout << "info depth " << r.depth << " multipv " << ++rank << " score " << (isMate(score) ? "mate " : "cp ") << (isMate(score) ? mateIn(score) : score) << " nodes " << r.nodes << " time " << r.ms << " pv";
+          std::cout << "info depth " << r.depth << " multipv " << ++rank << " score " << (isMate(score) ? "mate " : "cp ") << (isMate(score) ? mateIn(score) : shown(score)) << " nodes " << r.nodes << " time " << r.ms << " pv";
           for (Move m : line) std::cout << ' ' << m.uci();
           std::cout << '\n';
         };

@@ -33,7 +33,6 @@ int main() {
     Limits limits;
     limits.lines = 3;
     limits.hardNodes = 100000;
-    player.engine().clear(limits.hardNodes);
     const Result r = player.analyse(game, limits);
     std::printf("%s    { \"fen\": \"%s\", \"nodes\": 100000, \"lines\": [", comma, fen);
     const auto print = [&](Move m, int score) { std::printf("{ \"uci\": \"%s\", \"score\": %d }", m.uci().c_str(), score); };

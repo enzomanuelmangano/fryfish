@@ -2,6 +2,13 @@
 // thread can be tested on a computer without React Native. The real ones are
 // compiled by the example app. A promise answered twice aborts, as Nitro's throws.
 #pragma once
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 #include <condition_variable>
 #include <cstdlib>
 #include <exception>
@@ -14,12 +21,25 @@
 
 namespace margelo::nitro {
 
+// How the calling thread is scheduled: the priority it really has, or its nice value.
+inline int priorityHere() {
+#if defined(__APPLE__)
+  thread_extended_info_data_t info{};
+  mach_msg_type_number_t size = THREAD_EXTENDED_INFO_COUNT;
+  thread_info(pthread_mach_thread_np(pthread_self()), THREAD_EXTENDED_INFO, thread_info_t(&info), &size);
+  return info.pth_priority;
+#else
+  return getpriority(PRIO_PROCESS, id_t(gettid()));
+#endif
+}
+
 template <class T> struct Promise {
   static std::shared_ptr<Promise> create() { return std::make_shared<Promise>(); }
   void resolve(T answer) {
     std::lock_guard lock(mutex_);
     if (done) std::abort();
     value = std::move(answer);
+    priority = priorityHere();
     done = true;
     answered_.notify_all();
   }
@@ -34,6 +54,7 @@ template <class T> struct Promise {
     answered_.wait(lock, [&] { return done; });
   }
   bool done = false, failed = false;
+  int priority = 0; // of the thread that answered
   T value{};
 
 private:
@@ -58,6 +79,8 @@ struct ChosenMove {
 };
 struct AnalysisLimits {
   std::optional<double> lines, nodes, ms;
+  std::optional<bool> background;
+  std::optional<std::vector<std::string>> among;
 };
 struct AnalysisLine {
   std::vector<std::string> moves;

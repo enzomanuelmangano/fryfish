@@ -47,13 +47,27 @@ struct Position {
   void generateQuiet(MoveList& list) const;
   void generateLegal(MoveList& list) const;
   bool isPseudoLegal(Move m) const;
-  bool isLegal(Move m) const;
+  bool isLegal(Move m) const {
+    // Nearly always: neither the king nor a piece pinned to it.
+    return (!((pinned | types[KING]) & bit(m.from())) && !m.isEnPassant()) || isLegalForKing(m);
+  }
 
-  Position after(Move m) const;
-  Position afterNull() const;
+  void play(Move m);
+  void pass();  // the other side moves again
+  Position after(Move m) const {
+    Position p = *this;
+    p.play(m);
+    return p;
+  }
+  // The key after most moves, to fetch what is known about it in good time.
+  Key keyAfter(Move m) const;
 
-  // Does the exchange on the target square win at least `threshold` centipawns?
-  bool exchangeAtLeast(Move m, int threshold) const;
+  // Pieces that stand alone between a king and a slider of the other side: his own are
+  // pinned, the other side's give check when they leave the line.
+  Bitboard inFrontOf(Color king) const;
+  // Does the exchange on the target square win at least `threshold` centipawns? Theirs
+  // that are known to be pinned to their king do not take.
+  bool exchangeAtLeast(Move m, int threshold, Bitboard theirPinned = 0) const;
 
   bool insufficientMaterial() const;
   // The legal move written this way, or an empty one.
@@ -63,6 +77,7 @@ struct Position {
   void put(uint8_t piece, Square s);
   void remove(Square s);
   void refreshChecks();
+  bool isLegalForKing(Move m) const;
   template <bool NOISY> void generate(MoveList& list) const;
 };
 

@@ -1,5 +1,6 @@
 #include "network.h"
 
+#include <array>
 #include <cstring>
 #include <mutex>
 
@@ -13,48 +14,64 @@ namespace {
 
 bool isMirrored(const Position& p, Color view) { return fileOf(p.king(view)) >= 4; }
 
-int featureIndex(uint8_t piece, Square s, Color view, bool mirrored) {
-  if (view == BLACK) s = flipRank(s);
-  if (mirrored) s ^= 7;
-  const int theirs = colorOf(piece) != view;
-  return (theirs * 6 + typeOf(piece)) * 64 + s;
+// Where each piece's 64 rows start, for each point of view: ours first.
+constexpr std::array<std::array<uint16_t, 12>, 2> makeFirstRows() {
+  std::array<std::array<uint16_t, 12>, 2> first{};
+  for (int view = 0; view < 2; view++)
+    for (int piece = 0; piece < 12; piece++) first[view][piece] = uint16_t(((piece / 6 != view) * 6 + piece % 6) * 64);
+  return first;
 }
+constexpr auto FIRST_ROWS = makeFirstRows();
 
-// out = in + rows added - rows removed. Plain loops: the compiler vectorises them.
-template <int ADDED, int REMOVED>
-void apply(int16_t* __restrict out, const int16_t* __restrict in, const int16_t* const* added, const int16_t* const* removed) {
-  const int16_t* __restrict a0 = added[0];
-  const int16_t* __restrict r0 = removed[0];
-  const int16_t* __restrict a1 = ADDED > 1 ? added[1] : a0;
-  const int16_t* __restrict r1 = REMOVED > 1 ? removed[1] : r0;
-  for (int i = 0; i < HIDDEN; i++) {
-    int v = in[i] + a0[i] - r0[i];
-    if (ADDED > 1) v += a1[i];
-    if (REMOVED > 1) v -= r1[i];
-    out[i] = int16_t(v);
+// What turns a square of the board into one of the view's.
+int flipOf(Color view, bool mirrored) { return (view == BLACK ? 56 : 0) ^ (mirrored ? 7 : 0); }
+
+// out = in + rows added - rows removed, a block at a time: the block stays in the
+// registers however many rows there are.
+template <int ADDED = 0, int REMOVED = 0>
+inline void combine(int16_t* out, const int16_t* in, const int16_t* const* added, const int16_t* const* removed, int addedCount = ADDED, int removedCount = REMOVED) {
+#if defined(__ARM_NEON)
+  constexpr int BLOCK = 8;
+  for (int i = 0; i < HIDDEN; i += 8 * BLOCK) {
+    int16x8_t v[BLOCK];
+    for (int k = 0; k < BLOCK; k++) v[k] = vld1q_s16(in + i + 8 * k);
+    for (int n = 0; n < addedCount; n++)
+      for (int k = 0; k < BLOCK; k++) v[k] = vaddq_s16(v[k], vld1q_s16(added[n] + i + 8 * k));
+    for (int n = 0; n < removedCount; n++)
+      for (int k = 0; k < BLOCK; k++) v[k] = vsubq_s16(v[k], vld1q_s16(removed[n] + i + 8 * k));
+    for (int k = 0; k < BLOCK; k++) vst1q_s16(out + i + 8 * k, v[k]);
   }
-}
-
-void addRow(int16_t* __restrict values, const int16_t* __restrict row) {
-  for (int i = 0; i < HIDDEN; i++) values[i] = int16_t(values[i] + row[i]);
-}
-void removeRow(int16_t* __restrict values, const int16_t* __restrict row) {
-  for (int i = 0; i < HIDDEN; i++) values[i] = int16_t(values[i] - row[i]);
+#else
+  constexpr int BLOCK = 64;
+  for (int i = 0; i < HIDDEN; i += BLOCK) {
+    int16_t v[BLOCK];
+    for (int k = 0; k < BLOCK; k++) v[k] = in[i + k];
+    for (int n = 0; n < addedCount; n++)
+      for (int k = 0; k < BLOCK; k++) v[k] = int16_t(v[k] + added[n][i + k]);
+    for (int n = 0; n < removedCount; n++)
+      for (int k = 0; k < BLOCK; k++) v[k] = int16_t(v[k] - removed[n][i + k]);
+    for (int k = 0; k < BLOCK; k++) out[i + k] = v[k];
+  }
+#endif
 }
 
 // Sum of clamp(v, 0, QA)^2 * w. `clamp * w` fits 16 bits because |w| <= 127.
 int32_t activate(const int16_t* values, const int16_t* weights) {
 #if defined(__ARM_NEON)
   const int16x8_t zero = vdupq_n_s16(0), one = vdupq_n_s16(Network::QA);
-  int32x4_t low = vdupq_n_s32(0), high = vdupq_n_s32(0);
-  for (int i = 0; i < HIDDEN; i += 8) {
-    const int16x8_t v = vminq_s16(vmaxq_s16(vld1q_s16(values + i), zero), one);
-    const int16x8_t t = vmulq_s16(v, vld1q_s16(weights + i));
-    low = vmlal_s16(low, vget_low_s16(v), vget_low_s16(t));
-    high = vmlal_s16(high, vget_high_s16(v), vget_high_s16(t));
-  }
-  const int32x4_t sum = vaddq_s32(low, high);
-  const int32x2_t half = vadd_s32(vget_low_s32(sum), vget_high_s32(sum));
+  // Eight sums, not two: each addition waits for the one before it in its own sum.
+  int32x4_t sums[8];
+  for (int32x4_t& s : sums) s = vdupq_n_s32(0);
+  const auto add = [&](int k, const int16_t* v16, const int16_t* w16) {
+    const int16x8_t v = vminq_s16(vmaxq_s16(vld1q_s16(v16), zero), one);
+    const int16x8_t t = vmulq_s16(v, vld1q_s16(w16));
+    sums[k] = vmlal_s16(sums[k], vget_low_s16(v), vget_low_s16(t));
+    sums[k + 1] = vmlal_s16(sums[k + 1], vget_high_s16(v), vget_high_s16(t));
+  };
+  for (int i = 0; i < HIDDEN; i += 32)
+    for (int k = 0; k < 4; k++) add(2 * k, values + i + 8 * k, weights + i + 8 * k);
+  for (int k = 1; k < 8; k++) sums[0] = vaddq_s32(sums[0], sums[k]);
+  const int32x2_t half = vadd_s32(vget_low_s32(sums[0]), vget_high_s32(sums[0]));
   return vget_lane_s32(vpadd_s32(half, half), 0);
 #else
   int32_t sum = 0;
@@ -154,9 +171,10 @@ void Accumulators::reset(const Position& root) {
 void Accumulators::push(const Position& before, const Position& after, Move m) {
   Entry& e = entries_[++top_];
   e.change = Change::of(before, m);
+  const bool kingMoved = typeOf(before.at(m.from())) == KING;
   for (Color view : {WHITE, BLACK}) {
     e.ready[view] = false;
-    e.mirrorChanged[view] = isMirrored(before, view) != isMirrored(after, view);
+    e.mirrorChanged[view] = kingMoved && view == before.side && isMirrored(before, view) != isMirrored(after, view);
   }
 }
 
@@ -168,15 +186,20 @@ void Accumulators::pushNull() {
 
 void Accumulators::refresh(const Position& p, Color view) {
   const bool mirrored = isMirrored(p, view);
+  const int flip = flipOf(view, mirrored);
   Cached& c = cache_[view][mirrored];
+  const int16_t *added[32], *removed[32];
+  int addedCount = 0, removedCount = 0;
   for (int piece = 0; piece < 12; piece++) {
     const Bitboard now = p.pieces(colorOf(piece), typeOf(piece));
-    Bitboard added = now & ~c.pieces[piece], removed = c.pieces[piece] & ~now;
+    const int16_t(*rows)[HIDDEN] = network_->features + FIRST_ROWS[view][size_t(piece)];
+    Bitboard on = now & ~c.pieces[piece], off = c.pieces[piece] & ~now;
     c.pieces[piece] = now;
-    while (added) addRow(c.values, network_->features[featureIndex(piece, popLsb(added), view, mirrored)]);
-    while (removed) removeRow(c.values, network_->features[featureIndex(piece, popLsb(removed), view, mirrored)]);
+    while (on) added[addedCount++] = rows[popLsb(on) ^ flip];
+    while (off) removed[removedCount++] = rows[popLsb(off) ^ flip];
   }
   Entry& e = entries_[top_];
+  combine(c.values, c.values, added, removed, addedCount, removedCount);
   std::memcpy(e.values[view], c.values, sizeof c.values);
   e.ready[view] = true;
 }
@@ -187,21 +210,32 @@ void Accumulators::update(const Position& p, Color view) {
     if (entries_[from].mirrorChanged[view]) return refresh(p, view);
     from--;
   }
-  const bool mirrored = isMirrored(p, view);
+  if (from == top_) return;
+  const int flip = flipOf(view, isMirrored(p, view));
+  const auto row = [&](Change::Item item) { return network_->features[FIRST_ROWS[view][item.piece] + (item.square ^ flip)]; };
   for (int i = from + 1; i <= top_; i++) {
     Entry& e = entries_[i];
+    const Change& c = e.change;
+    int16_t* now = e.values[view];
     const int16_t* before = entries_[i - 1].values[view];
-    const int16_t *added[2], *removed[2];
-    for (int k = 0; k < e.change.addedCount; k++)
-      added[k] = network_->features[featureIndex(e.change.added[k].piece, e.change.added[k].square, view, mirrored)];
-    for (int k = 0; k < e.change.removedCount; k++)
-      removed[k] = network_->features[featureIndex(e.change.removed[k].piece, e.change.removed[k].square, view, mirrored)];
-
-    if (e.change.addedCount == 0) std::memcpy(e.values[view], before, sizeof e.values[view]);
-    else if (e.change.addedCount == 2) apply<2, 2>(e.values[view], before, added, removed);
-    else if (e.change.removedCount == 2) apply<1, 2>(e.values[view], before, added, removed);
-    else apply<1, 1>(e.values[view], before, added, removed);
     e.ready[view] = true;
+    if (!c.addedCount) {
+      std::memcpy(now, before, sizeof e.values[view]);
+      continue;
+    }
+    const int16_t* added[2] = {row(c.added[0]), nullptr};
+    const int16_t* removed[2] = {row(c.removed[0]), nullptr};
+    if (c.removedCount == 1) {
+      combine<1, 1>(now, before, added, removed);
+      continue;
+    }
+    removed[1] = row(c.removed[1]);
+    if (c.addedCount == 1) {
+      combine<1, 2>(now, before, added, removed);
+    } else {
+      added[1] = row(c.added[1]);
+      combine<2, 2>(now, before, added, removed);
+    }
   }
 }
 

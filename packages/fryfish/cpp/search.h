@@ -22,6 +22,14 @@ struct Limits {
   uint64_t seed = 0;
   // How many of the best moves get a line of their own. One plays, more explain.
   int lines = 1;
+  // Someone will read the answer: the search ends as soon as more of it would
+  // only say the same, and a small part of the nodes is kept for lines that
+  // stop too early.
+  bool explain = false;
+  // A mate in this many half moves is all that is looked for.
+  int mate = 0;
+  // The only moves to choose among, legal ones; all of them when it is empty.
+  std::vector<Move> among;
 };
 
 struct Line {
@@ -49,6 +57,7 @@ int blurred(int score, Key key, int blur, uint64_t seed);
 // What was learnt about positions already searched.
 class TranspositionTable {
  public:
+  // NONE: only the network's opinion is known, not how a search ended.
   enum Bound : uint8_t { NONE, UPPER, LOWER, EXACT };
   struct Entry {
     uint16_t key;
@@ -56,7 +65,7 @@ class TranspositionTable {
     int16_t score;
     int16_t eval;
     uint8_t depth;
-    uint8_t ageBound;  // age << 3 | pv << 2 | bound
+    uint8_t ageBound;  // age << 3 | pv << 2 | bound; 0: nothing here
 
     Bound bound() const { return Bound(ageBound & 3); }
     bool wasPv() const { return ageBound & 4; }
@@ -89,6 +98,17 @@ class TranspositionTable {
   uint8_t age_ = 0;
 };
 
+#ifdef FRYFISH_TUNE
+// The numbers of numbers.h, open to change: only in the build that looks for them.
+struct Number {
+  const char* name;
+  int* value;
+  int low, high, step;
+};
+std::vector<Number> numbers();
+void numbersChanged();
+#endif
+
 class Worker;
 
 class Engine {
@@ -108,6 +128,8 @@ class Engine {
 
  private:
   friend class Worker;
+  void finish(std::vector<Move>& line, int score, Position p, std::vector<Key> keys, Limits& left, Result& result);
+
   TranspositionTable table_;
   std::unique_ptr<Worker> worker_;
   std::atomic<bool> stopped_{false};
@@ -117,6 +139,8 @@ constexpr bool isMate(int score) { return score >= MATE_BOUND || score <= -MATE_
 // Moves (not plies) to mate: positive when the side to move mates.
 constexpr int mateIn(int score) { return score > 0 ? (MATE_SCORE - score + 1) / 2 : -(MATE_SCORE + score) / 2; }
 // Scores are in centipawns as people read them: the network learnt them so, +100
-// wins half of the games.
+// wins half of the games. This is how one is told to who asked, a little nearer
+// to the truth. A better move never gets a lower score for it.
+int shown(int score);
 
 }  // namespace fry

@@ -38,6 +38,7 @@ HybridFryfish::~HybridFryfish() {
     std::lock_guard lock(mutex_);
     closing_ = true;
     stoppedBefore_ = nextTicket_;
+    pace_.hurry();
     if (player_) player_->engine().stop();
   }
   wake_.notify_one();
@@ -69,6 +70,7 @@ std::shared_ptr<Promise<std::optional<ChosenMove>>> HybridFryfish::chooseMove(co
 std::shared_ptr<Promise<Analysis>> HybridFryfish::analyze(const std::string& fen, const std::vector<std::string>& moves,
                                                           const std::optional<AnalysisLimits>& limits) {
   auto promise = Promise<Analysis>::create();
+  const bool canWait = limits && limits->background.value_or(false);
   const auto answer = [this, promise, fen, moves, limits = limits.value_or(AnalysisLimits())] {
     try {
       const fry::Game game = gameFrom(fen, moves);
@@ -76,9 +78,12 @@ std::shared_ptr<Promise<Analysis>> HybridFryfish::analyze(const std::string& fen
       search.lines = int(clamped(limits.lines.value_or(1), 1, MAX_LINES));
       search.hardNodes = uint64_t(clamped(limits.nodes.value_or(ANALYSIS_NODES), 1, 1e12));
       search.hardMs = int64_t(clamped(limits.ms.value_or(MAX_MOVE_MS), 1, MAX_ANALYSIS_MS));
-      fry::Player& mind = player();
-      mind.engine().clear(search.hardNodes); // the same question gets the same answer
-      const fry::Result r = mind.analyse(game, search);
+      for (const std::string& text : limits.among.value_or(std::vector<std::string>())) {
+        const fry::Move m = game.position.parse(text);
+        if (!m) throw std::invalid_argument("Fryfish: not a legal move: " + text);
+        search.among.push_back(m);
+      }
+      const fry::Result r = player().analyse(game, search);
       std::vector<AnalysisLine> lines;
       const auto add = [&](const std::vector<fry::Move>& line, int score) {
         std::vector<std::string> uci;
@@ -93,7 +98,7 @@ std::shared_ptr<Promise<Analysis>> HybridFryfish::analyze(const std::string& fen
     }
   };
   try {
-    enqueue(answer);
+    enqueue(answer, canWait);
   } catch (...) {
     promise->reject(std::current_exception());
   }
@@ -103,6 +108,7 @@ std::shared_ptr<Promise<Analysis>> HybridFryfish::analyze(const std::string& fen
 void HybridFryfish::stop() {
   std::lock_guard lock(mutex_);
   stoppedBefore_ = nextTicket_;
+  pace_.hurry();
   if (player_) player_->engine().stop();
 }
 
@@ -123,7 +129,7 @@ size_t HybridFryfish::getExternalMemorySize() noexcept {
   return player_ ? ENGINE_BYTES : 0;
 }
 
-void HybridFryfish::enqueue(std::function<void()> run) {
+void HybridFryfish::enqueue(std::function<void()> run, bool canWait) {
   {
     std::lock_guard lock(mutex_);
     if (!thread_) {
@@ -131,7 +137,8 @@ void HybridFryfish::enqueue(std::function<void()> run) {
       if (!thread->running()) throw std::runtime_error("Fryfish: no thread to think on");
       thread_ = std::move(thread);
     }
-    jobs_.push_back({nextTicket_++, std::move(run)});
+    jobs_.push_back({nextTicket_++, canWait, std::move(run)});
+    if (!canWait) pace_.hurry();
   }
   wake_.notify_one();
 }
@@ -148,9 +155,13 @@ void HybridFryfish::work() {
       running_ = job.ticket;
       // A question asked after the last `stop` starts with a clean slate; one
       // asked before it finds the engine already stopped and answers at once.
-      if (player_ && job.ticket >= stoppedBefore_) player_->engine().resume();
+      const bool stopped = job.ticket < stoppedBefore_;
+      if (player_ && !stopped) player_->engine().resume();
+      pace_.set(!stopped && job.canWait && std::all_of(jobs_.begin(), jobs_.end(), [](const Job& next) { return next.canWait; }));
     }
     job.run();
+    std::lock_guard lock(mutex_);
+    pace_.set(false);
   }
 }
 

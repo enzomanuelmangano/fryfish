@@ -64,7 +64,7 @@ jobs:
       - name: 1,500 puzzles
         if: ${{ !matrix.sanitize }}
         working-directory: packages/fryfish
-        run: build/puzzles tests/puzzles.csv 60000 94 2> missed.txt
+        run: build/puzzles tests/puzzles.csv 60000 94.5 2> missed.txt
 
   # musl gives a thread 128 KB of stack where others give megabytes.
   alpine:
@@ -79,7 +79,8 @@ jobs:
       - run: tools/test.sh build
         working-directory: packages/fryfish
 
-  # Does a change make it weaker? The new engine plays the old one.
+  # Does a change make it weaker? The new engine plays the old one, and every position
+  # is spent: where an analysis ends and what it tells is for the puzzles and `answers`.
   strength:
     name: Not weaker
     if: github.event_name == 'pull_request'
@@ -94,7 +95,7 @@ jobs:
           ../before/packages/fryfish/tools/build.sh ../build
           packages/fryfish/tools/build.sh ../build
       - name: 1,000 games
-        run: packages/fryfish/tools/match.py packages/fryfish/build/uci ../before/packages/fryfish/build/uci --games 1000 --nodes 8000 --least -25
+        run: packages/fryfish/tools/match.py packages/fryfish/build/uci ../before/packages/fryfish/build/uci --games 1000 --nodes 8000 --least -20
 
   # The packed package, installed in an app, on a phone's system.
   ios:

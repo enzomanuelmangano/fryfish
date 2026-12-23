@@ -28,7 +28,7 @@ uint64_t shuffled(uint64_t x) {
 
 }  // namespace
 
-Style styleOf(int level) {
+FRYFISH_SMALL Style styleOf(int level) {
   const double at = double(std::clamp(level, MIN_LEVEL, MAX_LEVEL) - MIN_LEVEL) / 100;
   const size_t below = size_t(at), above = std::min(below + 1, std::size(STYLES) - 1);
   const double t = at - double(below);
@@ -37,7 +37,7 @@ Style styleOf(int level) {
   return {mix(a.careless, b.careless), mix(a.blur, b.blur), uint64_t(std::llround(std::exp(mix(std::log(double(a.nodes)), std::log(double(b.nodes))))))};
 }
 
-std::optional<Game> Game::from(std::string_view fen, const std::vector<std::string>& moves) {
+FRYFISH_SMALL std::optional<Game> Game::from(std::string_view fen, const std::vector<std::string>& moves) {
   attacks::init();
   Game g;
   if (!g.position.setFen(fen)) return std::nullopt;
@@ -51,7 +51,7 @@ std::optional<Game> Game::from(std::string_view fen, const std::vector<std::stri
   return g;
 }
 
-Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64_t hardMs) {
+FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64_t hardMs) {
   const Position& p = game.position;
   const int blur = std::max(int(std::lround(style.blur)), game.plies < OPENING_PLIES ? OPENING_BLUR : 0);
   seed = shuffled(seed);
@@ -61,6 +61,7 @@ Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64
 
   // What an earlier question left behind would make the answer depend on it.
   engine_.clear(style.nodes);
+  analysed_.clear();
   Limits limits;
   limits.hardMs = hardMs;
   limits.softNodes = style.nodes;
@@ -68,11 +69,11 @@ Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64
   limits.blur = blur;
   limits.seed = seed;
   const Result r = engine_.search(p, game.played, limits);
-  return {r.best(), r.score, r.depth, r.nodes, r.ms};
+  return {r.best(), shown(r.score), r.depth, r.nodes, r.ms};
 }
 
 // The board after each of his moves, and not a move further.
-Choice Player::glance(const Game& game, int blur, uint64_t seed) {
+FRYFISH_SMALL Choice Player::glance(const Game& game, int blur, uint64_t seed) {
   const Position& p = game.position;
   MoveList legal;
   p.generateLegal(legal);
@@ -94,6 +95,7 @@ Choice Player::glance(const Game& game, int blur, uint64_t seed) {
     if (score > choice.score) choice.move = m, choice.score = score;
   }
   if (!choice.move) return {};
+  choice.score = shown(choice.score);
   choice.depth = 1;
   choice.nodes = uint64_t(legal.size);
   return choice;

@@ -1,6 +1,7 @@
 #include "position.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <sstream>
 #include <utility>
@@ -88,7 +89,7 @@ void Position::remove(Square s) {
   else pieceKeys[c] ^= k;
 }
 
-bool Position::setFen(std::string_view text) {
+FRYFISH_SMALL bool Position::setFen(std::string_view text) {
   std::memset(this, 0, sizeof *this);
   std::memset(board, NO_PIECE, sizeof board);
   enPassant = NO_SQUARE;
@@ -159,7 +160,7 @@ bool Position::setFen(std::string_view text) {
   return true;
 }
 
-std::string Position::fen() const {
+FRYFISH_SMALL std::string Position::fen() const {
   std::string out;
   for (int r = 7; r >= 0; r--) {
     int empty = 0;
@@ -201,15 +202,31 @@ bool Position::isAttacked(Square s, Color by, Bitboard occ) const {
          (rook(s, occ) & colors[by] & (types[ROOK] | types[QUEEN]));
 }
 
+Bitboard Position::inFrontOf(Color c) const {
+  const Square k = king(c);
+  const Bitboard all = occupied();
+  Bitboard out = 0;
+  Bitboard snipers = colors[~c] & ((bishop(k, 0) & (types[BISHOP] | types[QUEEN])) | (rook(k, 0) & (types[ROOK] | types[QUEEN])));
+  while (snipers) {
+    const Bitboard blockers = BETWEEN[k][popLsb(snipers)] & all;
+    if (!(blockers & (blockers - 1))) out |= blockers;
+  }
+  return out;
+}
+
 void Position::refreshChecks() {
   const Square k = king(side);
-  const Color them = ~side;
-  checkers = attackersTo(k, occupied()) & colors[them];
+  const Bitboard all = occupied(), theirs = colors[~side];
+  checkers = theirs & ((PAWN_ATTACKS[side][k] & types[PAWN]) | (KNIGHT_ATTACKS[k] & types[KNIGHT]));
   pinned = 0;
-  Bitboard snipers = colors[them] & ((bishop(k, 0) & (types[BISHOP] | types[QUEEN])) | (rook(k, 0) & (types[ROOK] | types[QUEEN])));
+  // Pieces that would see the king on an empty board: with nothing in between they
+  // give check, with one piece of ours it is pinned.
+  Bitboard snipers = theirs & ((bishop(k, 0) & (types[BISHOP] | types[QUEEN])) | (rook(k, 0) & (types[ROOK] | types[QUEEN])));
   while (snipers) {
-    const Bitboard blockers = BETWEEN[k][popLsb(snipers)] & occupied();
-    if (popcount(blockers) == 1) pinned |= blockers & colors[side];
+    const Square s = popLsb(snipers);
+    const Bitboard blockers = BETWEEN[k][s] & all;
+    if (!blockers) checkers |= bit(s);
+    else if (!(blockers & (blockers - 1))) pinned |= blockers & colors[side];
   }
 }
 
@@ -298,7 +315,7 @@ void Position::generateLegal(MoveList& list) const {
     if (isLegal(m)) list.add(m);
 }
 
-bool Position::isLegal(Move m) const {
+bool Position::isLegalForKing(Move m) const {
   const Color us = side, them = ~side;
   const Square from = m.from(), to = m.to(), k = king(us);
 
@@ -326,105 +343,121 @@ bool Position::isPseudoLegal(Move m) const {
   if (!m) return false;
   const uint8_t piece = at(m.from());
   if (piece == NO_PIECE || colorOf(piece) != side) return false;
-  MoveList list;
   // Moves out of the ordinary and replies to a check are rare: look them up.
-  if (checkers || typeOf(piece) == PAWN || m.isCastle() || m.isPromotion() || m.isEnPassant()) {
+  if (checkers || m.isCastle() || m.isPromotion() || m.isEnPassant()) {
+    MoveList list;
     if (m.isCapture() || (m.isPromotion() && m.promotion() == QUEEN)) generateNoisy(list);
     else generateQuiet(list);
     for (Move x : list)
       if (x == m) return true;
     return false;
   }
+  if (typeOf(piece) == PAWN) {
+    const int ahead = side == WHITE ? 8 : -8;
+    if (bit(m.to()) & (0xFFULL << 56 | 0xFFULL)) return false;  // it would have to promote
+    if (m.kind() == Move::CAPTURE) return PAWN_ATTACKS[side][m.from()] & colors[~side] & bit(m.to());
+    if (occupied() & bit(m.to())) return false;
+    if (m.kind() == Move::QUIET) return m.to() == m.from() + ahead;
+    return m.kind() == Move::DOUBLE_PUSH && rankOf(m.from()) == (side == WHITE ? 1 : 6) && m.to() == m.from() + 2 * ahead && !(occupied() & bit(m.from() + ahead));
+  }
   if (m.kind() != Move::QUIET && m.kind() != Move::CAPTURE) return false;
   const Bitboard goal = m.isCapture() ? colors[~side] : ~occupied();
   return of(typeOf(piece), m.from(), occupied()) & goal & bit(m.to());
 }
 
-Position Position::after(Move m) const {
-  Position p = *this;
+Key Position::keyAfter(Move m) const {
+  const uint8_t piece = at(m.from()), taken = at(m.to());
+  Key k = key ^ ZOBRIST.side ^ ZOBRIST.piece[piece][m.from()] ^ ZOBRIST.piece[piece][m.to()];
+  if (taken != NO_PIECE) k ^= ZOBRIST.piece[taken][m.to()];
+  if (enPassant != NO_SQUARE) k ^= ZOBRIST.enPassant[fileOf(enPassant)];
+  return k;
+}
+
+void Position::play(Move m) {
   const Color us = side;
   const Square from = m.from(), to = m.to();
   const uint8_t piece = at(from);
 
-  p.halfmoves = typeOf(piece) == PAWN || m.isCapture() ? 0 : uint8_t(halfmoves < 200 ? halfmoves + 1 : 200);
-  if (us == BLACK) p.fullmove++;
-  if (enPassant != NO_SQUARE) p.key ^= ZOBRIST.enPassant[fileOf(enPassant)];
-  p.enPassant = NO_SQUARE;
+  halfmoves = typeOf(piece) == PAWN || m.isCapture() ? 0 : uint8_t(halfmoves < 200 ? halfmoves + 1 : 200);
+  if (us == BLACK) fullmove++;
+  if (enPassant != NO_SQUARE) key ^= ZOBRIST.enPassant[fileOf(enPassant)];
+  enPassant = NO_SQUARE;
 
-  if (m.isEnPassant()) p.remove(to + (us == WHITE ? -8 : 8));
-  else if (m.isCapture()) p.remove(to);
-  p.remove(from);
-  p.put(m.isPromotion() ? makePiece(us, m.promotion()) : piece, to);
+  if (m.isEnPassant()) remove(to + (us == WHITE ? -8 : 8));
+  else if (m.isCapture()) remove(to);
+  remove(from);
+  put(m.isPromotion() ? makePiece(us, m.promotion()) : piece, to);
 
   if (m.isCastle()) {
     const bool isShort = m.kind() == Move::SHORT;
     const Square rookFrom = isShort ? from + 3 : from - 4, rookTo = isShort ? from + 1 : from - 1;
-    p.remove(rookFrom);
-    p.put(makePiece(us, ROOK), rookTo);
+    remove(rookFrom);
+    put(makePiece(us, ROOK), rookTo);
   }
   if (m.kind() == Move::DOUBLE_PUSH) {
     const Square behind = (from + to) / 2;
-    if (PAWN_ATTACKS[us][behind] & p.pieces(~us, PAWN)) {
-      p.enPassant = uint8_t(behind);
-      p.key ^= ZOBRIST.enPassant[fileOf(behind)];
+    if (PAWN_ATTACKS[us][behind] & pieces(~us, PAWN)) {
+      enPassant = uint8_t(behind);
+      key ^= ZOBRIST.enPassant[fileOf(behind)];
     }
   }
-  p.castling &= CASTLING_MASK[from] & CASTLING_MASK[to];
-  if (p.castling != castling) p.key ^= ZOBRIST.castling[castling] ^ ZOBRIST.castling[p.castling];
+  const uint8_t left = castling & CASTLING_MASK[from] & CASTLING_MASK[to];
+  if (left != castling) key ^= ZOBRIST.castling[castling] ^ ZOBRIST.castling[left];
+  castling = left;
 
-  p.side = ~us;
-  p.key ^= ZOBRIST.side;
-  p.refreshChecks();
-  return p;
+  side = ~us;
+  key ^= ZOBRIST.side;
+  refreshChecks();
 }
 
-Position Position::afterNull() const {
-  Position p = *this;
-  if (enPassant != NO_SQUARE) p.key ^= ZOBRIST.enPassant[fileOf(enPassant)];
-  p.enPassant = NO_SQUARE;
-  if (p.halfmoves < 200) p.halfmoves++;
-  p.side = ~side;
-  p.key ^= ZOBRIST.side;
-  p.refreshChecks();
-  return p;
+void Position::pass() {
+  if (enPassant != NO_SQUARE) key ^= ZOBRIST.enPassant[fileOf(enPassant)];
+  enPassant = NO_SQUARE;
+  if (halfmoves < 200) halfmoves++;
+  side = ~side;
+  key ^= ZOBRIST.side;
+  refreshChecks();
 }
 
-bool Position::exchangeAtLeast(Move m, int threshold) const {
+// The two sides take in turns on one square, each with the cheapest man it has. Whoever
+// is to take what stands there, worth `prize`, has to come out `need` ahead. If he
+// does, the other faces the same question about the man that took: to be ahead by
+// `prize - need + 1`, which is just enough to spoil it.
+bool Position::exchangeAtLeast(Move m, int threshold, Bitboard theirPinned) const {
   if (m.isCastle()) return threshold <= 0;
-  const Square from = m.from(), to = m.to();
-  int gain = m.isEnPassant() ? EXCHANGE_VALUE[PAWN] : EXCHANGE_VALUE[typeOf(at(to))];
-  PieceType onSquare = typeOf(at(from));
-  if (m.isPromotion()) {
-    onSquare = m.promotion();
-    gain += EXCHANGE_VALUE[onSquare] - EXCHANGE_VALUE[PAWN];
-  }
-  int balance = gain - threshold;
-  if (balance < 0) return false;
-  balance -= EXCHANGE_VALUE[onSquare];
-  if (balance >= 0) return true;
+  const Square from = m.from(), to = m.to(), emptied = m.isEnPassant() ? to ^ 8 : to;
+  const int moved = EXCHANGE_VALUE[typeOf(at(from))];
+  int prize = m.isPromotion() ? EXCHANGE_VALUE[m.promotion()] : moved;
+  int need = EXCHANGE_VALUE[typeOf(at(emptied))] + prize - moved - threshold + 1;
+  if (need <= 0) return false;
+  if (need > prize) return true;
 
-  Bitboard occ = (occupied() ^ bit(from)) | bit(to);
-  if (m.isEnPassant()) occ ^= bit(to + (side == WHITE ? -8 : 8));
-  const Bitboard diagonal = types[BISHOP] | types[QUEEN], straight = types[ROOK] | types[QUEEN];
-  Bitboard attackers = attackersTo(to, occ) & occ;
-  Color turn = ~side;
+  Bitboard men = (occupied() & ~(bit(from) | bit(emptied))) | bit(to);
+  Bitboard able = attackersTo(to, men) & men, held = theirPinned;
+  // Who is pinned takes only along the line, and stands free when the piece that pins
+  // him is the one that moves.
+  for (Bitboard pinned = held; pinned;)
+    if (const Square s = popLsb(pinned); LINE[king(~side)][s] & (bit(from) | bit(to))) held ^= bit(s);
 
-  while (true) {
-    const Bitboard mine = attackers & colors[turn];
-    if (!mine) break;
-    int t = PAWN;
-    while (!(mine & types[t])) t++;
-    // A king cannot take a defended piece.
-    if (t == KING && (attackers & colors[~turn])) break;
-    occ ^= bit(lsb(mine & types[t]));
-    if (t == PAWN || t == BISHOP || t == QUEEN) attackers |= bishop(to, occ) & diagonal;
-    if (t == ROOK || t == QUEEN) attackers |= rook(to, occ) & straight;
-    attackers &= occ;
-    turn = ~turn;
-    balance = -balance - 1 - EXCHANGE_VALUE[t];
-    if (balance >= 0) break;
+  for (Color turn = ~side;; turn = ~turn) {
+    const Bitboard mine = able & colors[turn] & ~held;
+    if (!mine) return turn != side;
+    int cheapest = PAWN;
+    while (!(mine & types[cheapest])) cheapest++;
+    // A king cannot take what is guarded, were it by someone pinned.
+    if (cheapest == KING && able & colors[~turn]) return turn != side;
+    need = prize - need + 1;
+    prize = EXCHANGE_VALUE[cheapest];
+    if (need > prize) return turn == side;
+    // He leaves his square, and whoever looked through it on the same line can take next.
+    const Square s = lsb(mine & types[cheapest]);
+    men ^= bit(s);
+    able ^= bit(s);
+    if (const Bitboard line = LINE[to][s]) {
+      const bool straight = fileOf(s) == fileOf(to) || rankOf(s) == rankOf(to);
+      able |= line & men & (types[QUEEN] | types[straight ? ROOK : BISHOP]) & (straight ? rook(to, men) : bishop(to, men));
+    }
   }
-  return turn != side;
 }
 
 bool Position::insufficientMaterial() const {
@@ -434,7 +467,7 @@ bool Position::insufficientMaterial() const {
   return !types[KNIGHT] && (!(types[BISHOP] & LIGHT_SQUARES) || !(types[BISHOP] & ~LIGHT_SQUARES));
 }
 
-Move Position::parse(std::string_view text) const {
+FRYFISH_SMALL Move Position::parse(std::string_view text) const {
   MoveList list;
   generateLegal(list);
   for (Move m : list)

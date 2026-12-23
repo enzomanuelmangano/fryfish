@@ -1,8 +1,10 @@
 // The rules, checked against published node counts and by playing games out.
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <random>
 
+#include "../cpp/order.h"
 #include "../cpp/position.h"
 
 using namespace fry;
@@ -43,6 +45,70 @@ static void perfts() {
   }
 }
 
+// What the order of the moves is read from: the same as asking square by square.
+static void glances(const Position& p) {
+  const Glance g(p);
+  const Color us = p.side, them = ~us;
+  for (Square s = 0; s < 64; s++) {
+    const Bitboard to = p.attackersTo(s, p.occupied()), ours = to & p.colors[us], theirs = to & p.colors[them];
+    const uint8_t piece = p.at(s);
+    CHECK(bool(g.once & bit(s)) == (ours != 0) && bool(g.twice & bit(s)) == (popcount(ours) > 1));
+    CHECK(bool(g.any & bit(s)) == (theirs != 0) && bool(g.pawns & bit(s)) == bool(theirs & p.types[PAWN]));
+    for (int t = PAWN; t <= KING; t++) {
+      const bool minor = t == KNIGHT || t == BISHOP;
+      bool cheaper = false;
+      for (int by = PAWN; by < t && t != KING; by++) cheaper |= !(minor && by != PAWN) && (theirs & p.types[by]);
+      CHECK(bool(g.cheaper[t] & bit(s)) == cheaper);
+      if (typeOf(piece) != NO_TYPE && colorOf(piece) == them && t != KING) {
+        const int worth = typeOf(piece) == KING ? 0 : EXCHANGE_VALUE[typeOf(piece)];
+        CHECK(bool(g.dearer[t] & bit(s)) == (worth > EXCHANGE_VALUE[t] && !(minor && typeOf(piece) <= BISHOP)));
+      }
+    }
+    if (piece == NO_PIECE) continue;
+    CHECK(bool(g.loose & bit(s)) == (colorOf(piece) == them && typeOf(piece) != KING && !theirs));
+    CHECK(bool(g.needy & bit(s)) == (colorOf(piece) == us && theirs && !ours));
+    // Without it their king would be in check.
+    const bool alone = s != p.king(them) && p.isAttacked(p.king(them), us, p.occupied() ^ bit(s));
+    CHECK(bool(g.pinned & bit(s)) == (alone && colorOf(piece) == them) && bool(g.unveils & bit(s)) == (alone && colorOf(piece) == us));
+  }
+  MoveList quiet;
+  p.generateQuiet(quiet);
+  for (Move m : quiet)
+    if (p.isLegal(m) && !m.isCastle() && !m.isPromotion()) CHECK(g.givesCheck(typeOf(p.at(m.from())), m) == p.after(m).inCheck());
+}
+
+// What `turn` wins by taking what stands on a square, worth `prize`, or by leaving it:
+// both sides in turns, always with the cheapest man.
+static int takes(const Position& p, Square to, Bitboard men, Bitboard held, Color turn, int prize) {
+  const Bitboard around = p.attackersTo(to, men) & men, able = around & p.colors[turn] & ~held;
+  for (int t = PAWN; t <= KING; t++) {
+    if (!(able & p.types[t])) continue;
+    if (t == KING && around & p.colors[~turn]) return 0;
+    return std::max(0, prize - takes(p, to, men ^ bit(lsb(able & p.types[t])), held, ~turn, EXCHANGE_VALUE[t]));
+  }
+  return 0;
+}
+
+static void exchanges(const Position& p) {
+  const Bitboard pinned = Glance(p).pinned;
+  MoveList list;
+  p.generateLegal(list);
+  for (const Move m : list) {
+    const Square from = m.from(), to = m.to(), taken = m.isEnPassant() ? Square(to ^ 8) : to;
+    int worth = 0;
+    if (!m.isCastle()) {
+      Bitboard held = 0;
+      for (Bitboard b = pinned; b;)
+        if (const Square s = popLsb(b); !(attacks::LINE[p.king(~p.side)][s] & (bit(from) | bit(to)))) held |= bit(s);
+      const int moved = EXCHANGE_VALUE[typeOf(p.at(from))], stands = m.isPromotion() ? EXCHANGE_VALUE[m.promotion()] : moved;
+      const Bitboard men = (p.occupied() & ~(bit(from) | bit(taken))) | bit(to);
+      worth = EXCHANGE_VALUE[typeOf(p.at(taken))] + stands - moved - takes(p, to, men, held, ~p.side, stands);
+    }
+    CHECK(p.exchangeAtLeast(m, worth, pinned) && !p.exchangeAtLeast(m, worth + 1, pinned));
+    CHECK(p.exchangeAtLeast(m, worth - 150, pinned) && !p.exchangeAtLeast(m, worth + 150, pinned));
+  }
+}
+
 // Every incremental field equals the one rebuilt from the FEN; every move gives check exactly when it says so.
 static void randomGames() {
   std::mt19937 random(7);
@@ -62,6 +128,7 @@ static void randomGames() {
       CHECK(q.setFen(p.fen()));
       CHECK(q.key == p.key && q.pawnKey == p.pawnKey && q.pieceKeys[0] == p.pieceKeys[0] && q.pieceKeys[1] == p.pieceKeys[1]);
       CHECK(q.checkers == p.checkers && q.pinned == p.pinned && q.enPassant == p.enPassant);
+      if (ply % 4 == 0) glances(p), exchanges(p);
     }
   }
 }
@@ -72,14 +139,19 @@ static void exchanges() {
       {"1k1r3q/1ppn3p/p4b2/4p3/8/P2N2P1/1PP1R1BP/2K1Q3 w - - 0 1", "d3e5", -220},
       {"4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", "e4d5", 100},
       {"4k3/8/4p3/3p4/4Q3/8/8/4K3 w - - 0 1", "e4d5", -850},
+      // The pawn on g2 is pinned from a8, the one on e6 by the piece that moves.
+      {"b6k/8/8/5q2/8/8/6P1/7K b - - 0 1", "f5h3", 0},
+      {"b6k/8/8/5q2/8/8/6P1/6K1 b - - 0 1", "f5h3", -950},
+      {"4k3/8/4p3/3p4/8/8/4Q3/4K3 w - - 0 1", "e2e6", 100},
   };
   for (const auto& c : cases) {
     Position p;
     p.setFen(c.fen);
     const Move m = p.parse(c.move);
     CHECK(m);
-    CHECK(p.exchangeAtLeast(m, c.value));
-    CHECK(!p.exchangeAtLeast(m, c.value + 1));
+    const Bitboard pinned = Glance(p).pinned;
+    CHECK(p.exchangeAtLeast(m, c.value, pinned));
+    CHECK(!p.exchangeAtLeast(m, c.value + 1, pinned));
   }
 }
 

@@ -4,7 +4,9 @@
     match.py NEW OLD [--games N] [--nodes N] [--least POINTS]
 
 Both look at the same number of positions a move. Every opening is played twice,
-colours swapped. Fails when NEW is surely weaker than LEAST (95% sure).
+colours swapped. Fails when NEW measures less than LEAST: with 1,000 games and
+--least -20 an engine as strong as OLD passes 99 times in 100, one 30 points weaker
+14, one 40 points weaker 1.
 """
 import argparse
 import concurrent.futures
@@ -20,6 +22,8 @@ START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 class Engine:
     def __init__(self, path):
         self.process = subprocess.Popen([path], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        # Every position is spent: an answer that ends early would play with fewer.
+        self.say("setoption name Explain value false")
 
     def say(self, text):
         self.process.stdin.write(text + "\n")
@@ -104,7 +108,7 @@ def main():
     error = math.sqrt(sum((p - mean) ** 2 for p in points) / len(points) / len(points))
     low, high = elo(mean - 1.96 * error), elo(mean + 1.96 * error)
     print(f"{2 * len(points)} games: {elo(mean):+.0f} points, between {low:+.0f} and {high:+.0f}")
-    sys.exit(high < args.least)
+    sys.exit(elo(mean) < args.least)
 
 
 if __name__ == "__main__":
