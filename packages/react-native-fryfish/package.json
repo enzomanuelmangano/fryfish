@@ -1,6 +1,6 @@
 {
   "name": "react-native-fryfish",
-  "version": "0.1.0-beta.3",
+  "version": "0.1.0-beta.4",
   "description": "Fryfish, a small chess engine, for React Native: it plays at any level from 100 to 3100, and analyses",
   "main": "./lib/commonjs/index.js",
   "module": "./lib/module/index.js",
