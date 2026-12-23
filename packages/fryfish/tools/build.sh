@@ -4,7 +4,7 @@
 #   M32=1 build.sh out                         for a 32-bit processor, as old Android phones have
 set -euo pipefail
 cd "$(dirname "$0")"
-out=${1:-build}
+out=${1:-../build}
 mkdir -p "$out"
 core=../cpp
 case "$(uname -m)" in arm64 | aarch64) cpu=-mcpu=native ;; *) cpu=-march=native ;; esac
