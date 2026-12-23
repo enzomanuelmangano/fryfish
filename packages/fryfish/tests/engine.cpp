@@ -98,6 +98,14 @@ static void draws() {
   CHECK(player.analyse(game("8/8/4k3/8/8/3BK3/8/8 w - - 0 1"), nodes(20000)).score == 0);
   // The fifty-move rule is one move away and nothing can be taken.
   CHECK(player.analyse(game("8/8/4k3/8/8/3RK3/8/8 w - - 99 80"), nodes(20000)).score == 0);
+  // A mate that comes after it is none.
+  Limits limits;
+  limits.hardNodes = 60000;
+  for (const char* fen : {"8/1R6/8/3K4/8/8/8/6k1 b - - 80 60", "2K5/8/6k1/8/8/2R5/8/8 w - - 81 60", "8/8/7k/8/3Q4/8/8/7K b - - 80 60", "8/8/8/8/2R5/8/8/K5k1 b - - 74 60"}) {
+    const Game g = game(fen);
+    const int score = player.analyse(g, limits).score;
+    CHECK(!isMate(score) || g.position.halfmoves + MATE_SCORE - std::abs(score) <= 100);
+  }
 }
 
 // The line it answers with can be played.
@@ -329,6 +337,19 @@ static void among() {
   player.choose(g, styleOf(1200), 1, INT64_MAX);
   const Result blurred = player.analyse(g, some);
   for (const Result* r : {&far, &blurred}) CHECK(r->nodes == alone.nodes && r->line == alone.line && r->others[0].score == alone.others[0].score);
+  // The same board nearer to the fifty-move rule is another question: a mate that was
+  // there comes too late.
+  const Game early = game("8/8/8/1K6/8/7k/8/3R4 w - - 0 60"), late = game("8/8/8/1K6/8/7k/8/3R4 w - - 88 60");
+  Limits few;
+  few.hardNodes = 5000;
+  MoveList legal;
+  late.position.generateLegal(legal);
+  few.among.assign(legal.begin(), legal.end());
+  const Result fresh = Player().analyse(late, few);
+  player.analyse(early, all);
+  const Result near = player.analyse(late, few);
+  CHECK(near.nodes == fresh.nodes && near.score == fresh.score && near.line == fresh.line);
+  CHECK(!isMate(near.score) || MATE_SCORE - std::abs(near.score) <= 12);
 }
 
 // A mate is shown to its last move, and any other line far enough to say what it wins.
@@ -360,6 +381,16 @@ static void wholeLines() {
     }
   }
   CHECK(mates >= 6);
+  // Mates far away, some found through the hash table: whoever is mated, the number
+  // of half moves is odd for the side that mates and even for the other.
+  limits.lines = 4;
+  limits.hardNodes = 60000;
+  for (const char* fen : {"8/n7/P4bk1/1b2p3/8/6p1/8/5K2 w - - 3 56", "3rQ3/2P5/5PK1/8/8/2k5/4p2p/8 b - - 90 60", "8/1Q6/8/8/8/6K1/2k5/8 w - - 0 60", "8/8/8/1K6/8/7k/8/3R4 w - - 0 60"}) {
+    const Result r = player.analyse(game(fen), limits);
+    std::vector<int> scores = {r.score};
+    for (const Line& line : r.others) scores.push_back(line.score);
+    for (int score : scores) CHECK(!isMate(score) || (MATE_SCORE - std::abs(score)) % 2 == (score > 0));
+  }
 }
 
 // An answer that explains does not take the last depth at its word: its scores go a

@@ -41,6 +41,9 @@ int toTable(int score, int ply) {
 int fromTable(int score, int ply) {
   return score >= MATE_BOUND ? score - ply : score <= -MATE_BOUND ? score + ply : score;
 }
+// The table does not know the fifty-move count: a mate found with more room before
+// it can come too late here.
+bool comesInTime(int kept, int halfmoves) { return !isMate(kept) || MATE_SCORE - std::abs(kept) <= 100 - halfmoves; }
 
 // How much less a late move is searched, by depth and move number, in 1024ths of a
 // half move.
@@ -54,7 +57,12 @@ struct Reductions {
         noisy[d][n] = int16_t(NOISY_REDUCTION + NOISY_REDUCTION_GROWTH * std::log(d) * std::log(n));
       }
   }
-  int of(bool isNoisy, int depth, int count) const { return (isNoisy ? noisy : quiet)[std::min(depth, 63)][std::min(count, 63)]; }
+  // The table first, then the place in it: g++ (GCC bug 120471) reads the place in
+  // `(a ? b : c)[std::min(d, 63)]` before it is written.
+  int of(bool isNoisy, int depth, int count) const {
+    const auto& table = isNoisy ? noisy : quiet;
+    return table[std::min(depth, 63)][std::min(count, 63)];
+  }
 };
 // Filled by the first engine, not when the app is loaded.
 Reductions REDUCTIONS;
@@ -731,7 +739,7 @@ int Worker::search(int ply, int depth, int alpha, int beta, bool cutNode) {
   const Move tableMove = hit ? known.move : Move{};
   const int tableScore = hit ? fromTable(known.score, ply) : 0;
   const bool wasPv = isPv || (hit && known.wasPv());
-  if (!isPv && hit && known.depth >= depth && p.halfmoves < 90) {
+  if (!isPv && hit && known.depth >= depth && p.halfmoves < 90 && comesInTime(known.score, p.halfmoves)) {
     const auto bound = known.bound();
     if (bound == TranspositionTable::EXACT || (bound == TranspositionTable::LOWER && tableScore >= beta) ||
         (bound == TranspositionTable::UPPER && tableScore <= alpha))
@@ -948,7 +956,8 @@ int Worker::quiesce(int ply, int alpha, int beta) {
   const TranspositionTable::Entry known = *entry;
   const int tableScore = hit ? fromTable(known.score, ply) : 0;
   const bool wasPv = isPv || (hit && known.wasPv());
-  if (!isPv && hit) {
+  const bool useful = hit && comesInTime(known.score, p.halfmoves);
+  if (!isPv && useful) {
     const auto bound = known.bound();
     if (bound == TranspositionTable::EXACT || (bound == TranspositionTable::LOWER && tableScore >= beta) ||
         (bound == TranspositionTable::UPPER && tableScore <= alpha))
@@ -959,7 +968,7 @@ int Worker::quiesce(int ply, int alpha, int beta) {
   if (!inCheck) {
     raw = hit && known.eval != NO_EVAL ? known.eval : accumulators_.evaluate(p);
     best = evaluate(p, raw);
-    if (hit && known.bound() & (tableScore > best ? TranspositionTable::LOWER : TranspositionTable::UPPER)) best = tableScore;
+    if (useful && known.bound() & (tableScore > best ? TranspositionTable::LOWER : TranspositionTable::UPPER)) best = tableScore;
     if (best >= beta) {
       if (!hit) table_.store(entry, p.key, Move{}, toTable(best, ply), raw, 0, TranspositionTable::LOWER, false);
       return best;

@@ -54,6 +54,7 @@ class Player {
   Result analyse(const Game& game, Limits limits) {
     std::vector<Key> asked = game.played;
     asked.push_back(game.position.key);
+    asked.push_back(Key(game.position.halfmoves));  // not in the key, and it decides which mates come in time
     if (limits.among.empty() || asked != analysed_) engine_.clear(limits.hardNodes);
     analysed_ = std::move(asked);
     limits.explain = true;
