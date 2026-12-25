@@ -148,6 +148,12 @@ static void levels() {
   const auto tied = Game::from(Position::START, {"d2d3", "b7b6", "g1h3", "f7f5", "b2b4", "f5f4", "c2c3", "g7g5", "a2a3", "b8a6", "e1d2", "h7h5", "d1c2", "h8h7", "h1g1",
                                                  "h7h6", "g2g4", "a6b8", "c2d1", "c7c6", "b4b5", "c6c5", "e2e4", "e8f7", "d2c2"});
   CHECK(player.choose(*tied, {1219, 0, 50, 1}, 53, INT64_MAX).move.uci() == "g8f6");
+  // He gives a won game away with a stalemate as people do: ever less from 900 up.
+  const Game won = game("7k/8/6K1/8/8/8/8/5Q2 w - - 0 60");
+  int stalemates[2] = {};
+  for (uint64_t seed = 0; seed < 600; seed++)
+    for (int i : {0, 1}) stalemates[i] += player.choose(won, {i ? 1300.0 : 900.0, 0, 50, 1}, seed, INT64_MAX).move.uci() == "f1f7";
+  CHECK(stalemates[0] >= 6 && stalemates[1] * 2 <= stalemates[0]);
   // Stalemate and mate: nothing to play. One legal move: that one.
   CHECK(!player.choose(game("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), styleOf(1000), 1, 1000).move);
   CHECK(!player.choose(game("7k/8/8/8/8/8/r7/1r5K w - - 0 1"), styleOf(100), 1, 1000).move);

@@ -17,6 +17,10 @@ constexpr double OPENING_WHIM = 1, OPENING_CARE = 20;
 constexpr int FAR_FETCHED = 4006;  // log(50) in 1024ths
 constexpr double BACK_AGAIN = 2;
 constexpr int AHEAD = 100;
+// A stalemate thrown to a lost side: `people()` cannot see one, and gives it to everybody
+// alike. In their games people learn it late: up to 900 they do it as often as it says,
+// then ever less (docs/engine.md, Levels).
+constexpr double STALEMATES_UP_TO = 900, LEARNT_IN = 400;
 constexpr size_t MOST_THOUGHTS = 12;
 
 // Pawns, as they are felt: the tenth one lost weighs less than the first. Not against
@@ -24,6 +28,13 @@ constexpr size_t MOST_THOUGHTS = 12;
 double felt(int score, bool kingAlone) {
   const double pawns = double(score) / 100;
   return kingAlone ? pawns * 10 : pawns / (1 + std::abs(pawns) / 8);
+}
+
+bool isStalemate(const Position& p) {
+  if (p.inCheck()) return false;
+  MoveList legal;
+  p.generateLegal(legal);
+  return !legal.size;
 }
 
 // What each level was measured to need (docs/tools.md): one row
@@ -97,9 +108,11 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
   for (int i = 0; i < legal.size; i++)
     if (drawn[i] > most - FAR_FETCHED) {
       // Who is ahead does not go back where he was: a weak player would go round in circles for ever.
-      const Key after = p.after(legal[i]).key;
-      const bool again = std::find(game.played.begin(), game.played.end(), after) != game.played.end();
-      mind.push_back({legal[i], double(drawn[i]) / People::ONE - (again ? isAhead ? 100 : BACK_AGAIN : 0), atGlance});
+      const Position after = p.after(legal[i]);
+      const bool again = std::find(game.played.begin(), game.played.end(), after.key) != game.played.end();
+      double worth = double(drawn[i]) / People::ONE - (again ? isAhead ? 100 : BACK_AGAIN : 0);
+      if (isAhead && isStalemate(after)) worth -= std::max(0.0, style.rating - STALEMATES_UP_TO) / LEARNT_IN;
+      mind.push_back({legal[i], worth, atGlance});
     }
   // Never two alike: which one a library leaves first would be another move.
   std::sort(mind.begin(), mind.end(), [](const Thought& a, const Thought& b) { return a.worth != b.worth ? a.worth > b.worth : a.move.raw < b.move.raw; });
