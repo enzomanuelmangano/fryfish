@@ -17,13 +17,27 @@ constexpr double OPENING_WHIM = 1, OPENING_CARE = 20;
 constexpr int FAR_FETCHED = 4006;  // log(50) in 1024ths
 constexpr double BACK_AGAIN = 2;
 constexpr int AHEAD = 100;
+// A stalemate thrown to a lost side: `people()` cannot see one, and gives it to everybody
+// alike. In their games people learn it late: up to 900 they do it as often as it says,
+// then ever less (docs/engine.md, Levels).
+constexpr double STALEMATES_UP_TO = 900, LEARNT_IN = 300;
+// How to mate a king left alone is learnt as well, by steps nobody plays without knowing
+// them. What a pawn lost weighs then, at least: nothing up to a rating, `KNOWN` a while on.
+constexpr double MATES_FROM = 800, KNOWN_IN = 500, KNOWN = 0.05;
 constexpr size_t MOST_THOUGHTS = 12;
 
 // Pawns, as they are felt: the tenth one lost weighs less than the first. Not against
-// a king alone: he knows what to do there, and every step of it counts.
+// a king alone: every step counts there.
 double felt(int score, bool kingAlone) {
   const double pawns = double(score) / 100;
   return kingAlone ? pawns * 10 : pawns / (1 + std::abs(pawns) / 8);
+}
+
+bool isStalemate(const Position& p) {
+  if (p.inCheck()) return false;
+  MoveList legal;
+  p.generateLegal(legal);
+  return !legal.size;
 }
 
 // What each level was measured to need (docs/tools.md): one row
@@ -76,7 +90,9 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
   if (!legal.size) return {};
   const bool opening = game.plies < OPENING_PLIES;
   const double whim = opening ? std::max(style.whim, OPENING_WHIM) : style.whim;
-  const double care = opening ? std::min(style.care, OPENING_CARE) : style.care;
+  const bool kingAlone = popcount(p.colors[~p.side]) == 1;
+  const double knows = kingAlone ? KNOWN * std::clamp((style.rating - MATES_FROM) / KNOWN_IN, 0.0, 1.0) : 0;
+  const double care = std::max(opening ? std::min(style.care, OPENING_CARE) : style.care, knows);
 
   // What comes to his mind.
   Glimpse glimpses[256];
@@ -85,21 +101,24 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
   people().ask(Sight::of(p, game.last, game.before), p, legal, glimpses, int(std::lround(style.rating)), drawn);
   const int most = *std::max_element(drawn, drawn + legal.size);
   eyes_->reset(p);
-  const bool kingAlone = popcount(p.colors[~p.side]) == 1;
   const int atGlance = eyes_->evaluate(p);
   const bool isAhead = atGlance > AHEAD;
   struct Thought {
     Move move;
     double worth;
     int score;
+    bool stalemates;
   };
   std::vector<Thought> mind;
   for (int i = 0; i < legal.size; i++)
     if (drawn[i] > most - FAR_FETCHED) {
       // Who is ahead does not go back where he was: a weak player would go round in circles for ever.
-      const Key after = p.after(legal[i]).key;
-      const bool again = std::find(game.played.begin(), game.played.end(), after) != game.played.end();
-      mind.push_back({legal[i], double(drawn[i]) / People::ONE - (again ? isAhead ? 100 : BACK_AGAIN : 0), atGlance});
+      const Position after = p.after(legal[i]);
+      const bool again = std::find(game.played.begin(), game.played.end(), after.key) != game.played.end();
+      double worth = double(drawn[i]) / People::ONE - (again ? isAhead ? 100 : BACK_AGAIN : 0);
+      const bool stalemates = isAhead && isStalemate(after);
+      if (stalemates) worth -= std::max(0.0, style.rating - STALEMATES_UP_TO) / LEARNT_IN;
+      mind.push_back({legal[i], worth, atGlance, stalemates});
     }
   // Never two alike: which one a library leaves first would be another move.
   std::sort(mind.begin(), mind.end(), [](const Thought& a, const Thought& b) { return a.worth != b.worth ? a.worth > b.worth : a.move.raw < b.move.raw; });
@@ -117,11 +136,11 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
     limits.hardNodes = style.nodes * 3;
     Result r = engine_.search(p, game.played, limits);
     choice = {r.best(), r.score, r.depth, r.nodes};
-    if (whim <= 0) mind = {{r.best(), 0, r.score}};
+    if (whim <= 0) mind = {{r.best(), 0, r.score, false}};
     const auto isBest = [&](const Thought& t) { return t.move == choice.move; };
     if (std::none_of(mind.begin(), mind.end(), isBest)) {
       const auto at = std::find(legal.begin(), legal.end(), choice.move) - legal.begin();
-      mind.push_back({choice.move, double(drawn[at]) / People::ONE, 0});
+      mind.push_back({choice.move, double(drawn[at]) / People::ONE, 0, false});
     }
     // …and what he then sees of those that came to it.
     if (mind.size() > 1) {
@@ -135,7 +154,8 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
         t.score = t.move == r.best() ? r.score : worst;
         for (const Line& line : r.others)
           if (!line.moves.empty() && line.moves[0] == t.move) t.score = line.score;
-        t.worth -= care * (felt(r.score, kingAlone) - felt(t.score, kingAlone));
+        // Who knows the way to mate may still not see a stalemate on it.
+        t.worth -= (t.stalemates ? style.care : care) * (felt(r.score, kingAlone) - felt(t.score, kingAlone));
       }
       choice.nodes += r.nodes;
     } else {

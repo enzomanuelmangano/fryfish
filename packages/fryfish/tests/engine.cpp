@@ -148,6 +148,12 @@ static void levels() {
   const auto tied = Game::from(Position::START, {"d2d3", "b7b6", "g1h3", "f7f5", "b2b4", "f5f4", "c2c3", "g7g5", "a2a3", "b8a6", "e1d2", "h7h5", "d1c2", "h8h7", "h1g1",
                                                  "h7h6", "g2g4", "a6b8", "c2d1", "c7c6", "b4b5", "c6c5", "e2e4", "e8f7", "d2c2"});
   CHECK(player.choose(*tied, {1219, 0, 50, 1}, 53, INT64_MAX).move.uci() == "g8f6");
+  // He gives a won game away with a stalemate as people do: ever less from 900 up.
+  const Game won = game("7k/8/6K1/8/8/8/8/5Q2 w - - 0 60");
+  int stalemates[2] = {};
+  for (uint64_t seed = 0; seed < 600; seed++)
+    for (int i : {0, 1}) stalemates[i] += player.choose(won, {i ? 1300.0 : 900.0, 0, 50, 1}, seed, INT64_MAX).move.uci() == "f1f7";
+  CHECK(stalemates[0] >= 6 && stalemates[1] * 2 <= stalemates[0]);
   // Stalemate and mate: nothing to play. One legal move: that one.
   CHECK(!player.choose(game("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), styleOf(1000), 1, 1000).move);
   CHECK(!player.choose(game("7k/8/8/8/8/8/r7/1r5K w - - 0 1"), styleOf(100), 1, 1000).move);
@@ -474,6 +480,21 @@ static void kingAlone() {
     return a->evaluate(p);
   };
   CHECK(says("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1") == 0 && says("8/8/8/3k4/3Q4/8/8/K7 b - - 0 1") == 0);
+  // A weak one mates as people do: hardly at 200, most of the time at 1100.
+  int mates[2] = {};
+  for (uint64_t seed = 0; seed < 20; seed++)
+    for (int i : {0, 1}) {
+      Game g = game("8/8/3k4/8/8/8/4K3/7R w - - 0 60");
+      MoveList legal;
+      for (;;) {
+        g.position.generateLegal(legal);
+        if (!legal.size || g.position.halfmoves >= 100 || g.position.insufficientMaterial()) break;
+        g.play(player.choose(g, styleOf(i ? 1100 : 200), seed, INT64_MAX).move);
+        legal.size = 0;
+      }
+      mates[i] += !legal.size && g.position.inCheck();
+    }
+  CHECK(mates[0] < 8 && mates[1] > 10);
   // He takes the best of what is loose, wherever it stands: the rook, and a knight alone does not win.
   for (const char* loose : {"8/8/2R5/3k4/4N3/8/8/K7 b - - 0 1", "8/8/8/4R3/3k4/2N5/8/K7 b - - 0 1", "k7/8/2n5/3K4/4r3/8/8/8 w - - 0 1"}) CHECK(says(loose) == 0);
   // He takes the queen or the rook, and the pawns still win.

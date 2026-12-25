@@ -18,7 +18,8 @@ constexpr int MAX_LEVEL = 3100;
 struct Style {
   // Whose moves come to his mind.
   double rating = 1500;
-  // How much a pawn lost puts him off a move. Nothing: he plays what he thought of.
+  // How much a pawn lost puts him off a move. Nothing: he plays what he thought of,
+  // unless a king is left alone: from a rating of 800 up he knows more or less how to mate it.
   double care = 0;
   // How many positions he looks at before he decides.
   uint64_t nodes = 0;
