@@ -2,6 +2,7 @@
 #include "people.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace fry {
@@ -64,6 +65,8 @@ FRYFISH_SMALL std::optional<Game> Game::from(std::string_view fen, const std::ve
 }
 
 FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64_t hardMs) {
+  const auto began = std::chrono::steady_clock::now();
+  const auto spent = [&] { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count(); };
   const Position& p = game.position;
   // A move of a level ends any series, a careless one too.
   analysed_.clear();
@@ -98,7 +101,8 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
       const bool again = std::find(game.played.begin(), game.played.end(), after) != game.played.end();
       mind.push_back({legal[i], double(drawn[i]) / People::ONE - (again ? isAhead ? 100 : BACK_AGAIN : 0), atGlance});
     }
-  std::sort(mind.begin(), mind.end(), [](const Thought& a, const Thought& b) { return a.worth > b.worth; });
+  // Never two alike: which one a library leaves first would be another move.
+  std::sort(mind.begin(), mind.end(), [](const Thought& a, const Thought& b) { return a.worth != b.worth ? a.worth > b.worth : a.move.raw < b.move.raw; });
   if (mind.size() > MOST_THOUGHTS) mind.resize(MOST_THOUGHTS);
 
   Choice choice;
@@ -107,11 +111,12 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
     // What an earlier question left behind would make the answer depend on it.
     engine_.clear(style.nodes);
     Limits limits;
-    limits.hardMs = hardMs;
+    // Half for each look, or the second, which weighs what came to his mind, would see nothing.
+    limits.hardMs = hardMs == INT64_MAX ? hardMs : std::max<int64_t>(1, (hardMs - spent()) / (whim > 0 ? 2 : 1));
     limits.softNodes = style.nodes;
     limits.hardNodes = style.nodes * 3;
     Result r = engine_.search(p, game.played, limits);
-    choice = {r.best(), r.score, r.depth, r.nodes, r.ms};
+    choice = {r.best(), r.score, r.depth, r.nodes};
     if (whim <= 0) mind = {{r.best(), 0, r.score}};
     const auto isBest = [&](const Thought& t) { return t.move == choice.move; };
     if (std::none_of(mind.begin(), mind.end(), isBest)) {
@@ -122,7 +127,7 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
     if (mind.size() > 1) {
       limits.lines = int(mind.size());
       for (const Thought& t : mind) limits.among.push_back(t.move);
-      limits.hardMs = std::max<int64_t>(1, hardMs - r.ms);
+      if (hardMs != INT64_MAX) limits.hardMs = std::max<int64_t>(1, hardMs - spent());
       r = engine_.search(p, game.played, limits);
       int worst = r.score;
       for (const Line& line : r.others) worst = std::min(worst, line.score);
@@ -132,7 +137,7 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
           if (!line.moves.empty() && line.moves[0] == t.move) t.score = line.score;
         t.worth -= care * (felt(r.score, kingAlone) - felt(t.score, kingAlone));
       }
-      choice.nodes += r.nodes, choice.ms += r.ms;
+      choice.nodes += r.nodes;
     }
   }
 
@@ -145,6 +150,7 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
     if (worth > best) best = worth, choice.move = t.move, choice.score = t.score;
   }
   choice.score = shown(choice.score, popcount(p.occupied()));
+  choice.ms = spent();
   return choice;
 }
 

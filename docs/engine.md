@@ -12,7 +12,7 @@ A chess engine in C++ (`packages/fryfish`) and its Nitro module (`packages/react
 
 - About 1.3 MB installed on arm64, 1.18 of them the network and 0.05 what people play. The network's 3.2 MB travel packed (`tools/embed.py`, `Unpacker`): the first engine opens them in 3 ms on a Mac, all engines share them, and they leave the memory with the last one.
 - **A bigger network is not worth it**: see "Training" below.
-- Nothing at launch: no static initialiser. The object takes a few ms on the first question, on its own thread; the memory comes then too: 6 MB for a level, 22 for an analysis. `release()` leaves 1 of them, the tables of the attacks; in 0.1.0-beta.3 it left 3.7 to 4.6. What is big comes from `mmap` (`pages.h`): `free` keeps such a block for the next caller.
+- Nothing at launch: no static initialiser. The object takes a few ms on the first question, on its own thread; the memory comes then too: 6 MB for a level, 22 for an analysis. `release()` leaves 1 of them, the tables of the attacks, and the 75 KB of what people play once a level has moved; in 0.1.0-beta.3 it left 3.7 to 4.6. What is big comes from `mmap` (`pages.h`): `free` keeps such a block for the next caller.
 - The magic numbers of `attacks.cpp` are constants. Searching for them at start cost 189 ms.
 - The hash table is cleared only as far as the question can fill it (`Engine::clear(nodes)`). Clearing 16 MB for a level 400 move touched all of it.
 - A move ends by itself: nodes first, `MAX_MOVE_MS` as a ceiling.

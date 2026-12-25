@@ -140,6 +140,11 @@ static void levels() {
     CHECK(a.rating <= b.rating && a.care <= b.care && a.nodes <= b.nodes && a.whim >= b.whim);
     CHECK(a.rating < b.rating || a.care < b.care || a.nodes < b.nodes || a.whim > b.whim);  // never two the same
   }
+  // Here the twelfth and the thirteenth thought are worth the same: the C++ library is not to choose
+  // which one is dropped. (After a new network, another move: any, as long as all processors agree.)
+  const auto tied = Game::from(Position::START, {"d2d3", "b7b6", "g1h3", "f7f5", "b2b4", "f5f4", "c2c3", "g7g5", "a2a3", "b8a6", "e1d2", "h7h5", "d1c2", "h8h7", "h1g1",
+                                                 "h7h6", "g2g4", "a6b8", "c2d1", "c7c6", "b4b5", "c6c5", "e2e4", "e8f7", "d2c2"});
+  CHECK(player.choose(*tied, {1219, 0, 50, 1}, 53, INT64_MAX).move.uci() == "g8f6");
   // Stalemate and mate: nothing to play. One legal move: that one.
   CHECK(!player.choose(game("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), styleOf(1000), 1, 1000).move);
   CHECK(!player.choose(game("7k/8/8/8/8/8/r7/1r5K w - - 0 1"), styleOf(100), 1, 1000).move);
