@@ -60,7 +60,7 @@ How often a level wins against a defender who looks at 3,000 positions, from 215
 | The new network alone | 37% | 62% | 63% | 74% | 84% |
 | With the rule | 77% | 90% | 95% | 99% | 100% |
 
-And who errs like a person, 211 such boards: 37% at 600, 45% at 900, 72% at 1200, 88% at 1500, 96% at 2100, 98% at 2400, 100% from 2700. Below 1200 it is weaker there than it was, as people are. How often it gives the win away with a stalemate: Levels, below.
+And who errs like a person, 211 such boards: 41% at 600, 54% at 900, 72% at 1200, 88% at 1500, 96% at 2100, 98% at 2400, 100% from 2700. Below 1200 it is weaker there than it was, as people are. How it does against a king alone: Levels, below.
 
 - From 2,158 endings of real games, 2,000 positions a move, against 0.1.0-beta.3: -9 ± 4 points without the rule, +22 ± 4 with it.
 - The same level is worth a little less there than in 0.1.0-beta.3, from endings with 8 men or fewer: -20 (-24 to -15) at 2000, -10 (-14 to -5) at 2400, -3 (-8 to +2) at 2800.
@@ -101,16 +101,18 @@ So half of the positions say as much, when each question starts from what the on
   | 2100 | 2300 | 1.2 / 0.7 | 2.8 / 2.6 | 0.3 / 0.2 | 1.1 / 0.4 | 45.1 |
 
 - What it finds by looking joins its thoughts even when it is a move that comes to nobody's mind, and it costs it nothing: that is how a level gets better than the people it learnt from. From 2300 up it strays less and less, and from 2800 on it is the search alone.
-- **A stalemate is given away as often as people do it, and `people()` cannot tell.** Nothing in `Glimpse` says stalemate, so the network gives one the same 6 in 100 at every rating, where people go from 10 at 600 to 3 at 1500. So from a rating of 900 a move that stalemates while ahead comes to mind ever less (`STALEMATES_UP_TO`, `LEARNT_IN` in `player.cpp`). It is not a rare mistake, as one would think: in 57,000 endings of rated games with a queen or a rook left against a king alone, stalemates among those that ended by mate or stalemate, in 100:
+- **Against a king alone it ends the game as people do, which `people()` cannot do by itself.** Nothing in `Glimpse` says stalemate, and nobody mates without knowing the way: the network gives a stalemate away about as often at every rating, and goes round and round. People learn both late, so a level does too (the constants over `felt` in `player.cpp`): from a rating of 900 a move that stalemates while ahead comes to mind ever less, and from 800 to 1300 what a pawn lost weighs grows to 0.05 against a king alone. A stalemate is not weighed so: who knows the way may still not see one on it. It is no rare mistake: people rated 900 stalemate with a queen against a king 37 times in 100.
 
-  | Level | People rated | With a queen: people | before | now | With a rook: people | before | now |
+  How it ends, mate / stalemate / draw in 100, from the first board of a rated game with nothing else left (18,970 with a queen, 9,576 with a rook; games given up or lost on time left out):
+
+  | Level | People rated | Queen: people | Before | Now | Rook: people | Before | Now |
   | --- | --- | --- | --- | --- | --- | --- | --- |
-  | 200 | 400 to 799 | 34 | 20 | 20 | 26 | 19 | 19 |
-  | 600 | 800 to 999 | 21 | 22 | 22 | 17 | 19 | 19 |
-  | 800 | 1000 to 1199 | 15 | 18 | 14 | 12 | 19 | 15 |
-  | 1000, 1100 | 1200 to 1399 | 10 | 21 | 11 | 8 | 17 | 10 |
+  | 200 | 400 to 799 | 35 / 43 / 22 | 28 / 33 / 38 | the same | 22 / 7 / 71 | 15 / 2 / 83 | the same |
+  | 600 | 800 to 999 | 57 / 37 / 6 | 36 / 57 / 7 | 58 / 40 / 2 | 47 / 10 / 43 | 23 / 4 / 73 | 70 / 2 / 29 |
+  | 800 | 1000 to 1199 | 71 / 25 / 4 | 40 / 51 / 9 | 63 / 36 / 1 | 65 / 4 / 31 | 27 / 4 / 69 | 70 / 2 / 28 |
+  | 1100 | 1200 to 1399 | 83 / 14 / 3 | 49 / 34 / 17 | 73 / 26 / 1 | 78 / 2 / 20 | 23 / 1 / 77 | 77 / 1 / 22 |
 
-  (400 endings a level, each from a board of those games, both sides of that level: ± 4.) From 1200 up a level looks ahead, and against a queen or a rook it never happened.
+  With a queen among other men, stalemates among those that end by mate or stalemate: at 600 19 in 100 (people 21), at 800 10 (15), at 1000 10 (10). "Before" already sees fewer stalemates at 1100, but has no way to mate. From 1200 up a level looks ahead anyway: hardly ever a stalemate.
 - Lost pawns are felt less and less, except against a king alone, where each step counts: without that a level went round and round and did not mate.
 - Game + level + seed always give the same move.
 - **Only a level plays like a person.** `analyse` never asks `cpp/people`: the search has no weakness in it any more, and what it answers is what it answered before, to the last point.

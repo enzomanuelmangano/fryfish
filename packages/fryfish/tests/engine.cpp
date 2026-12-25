@@ -480,6 +480,21 @@ static void kingAlone() {
     return a->evaluate(p);
   };
   CHECK(says("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1") == 0 && says("8/8/8/3k4/3Q4/8/8/K7 b - - 0 1") == 0);
+  // A weak one mates as people do: hardly at 200, most of the time at 1100.
+  int mates[2] = {};
+  for (uint64_t seed = 0; seed < 40; seed++)
+    for (int i : {0, 1}) {
+      Game g = game("8/8/3k4/8/8/8/4K3/7R w - - 0 60");
+      MoveList legal;
+      for (;;) {
+        g.position.generateLegal(legal);
+        if (!legal.size || g.position.halfmoves >= 100 || g.position.insufficientMaterial()) break;
+        g.play(player.choose(g, styleOf(i ? 1100 : 200), seed, INT64_MAX).move);
+        legal.size = 0;
+      }
+      mates[i] += !legal.size && g.position.inCheck();
+    }
+  CHECK(mates[0] < 20 && mates[1] > 20);
   // He takes the best of what is loose, wherever it stands: the rook, and a knight alone does not win.
   for (const char* loose : {"8/8/2R5/3k4/4N3/8/8/K7 b - - 0 1", "8/8/8/4R3/3k4/2N5/8/K7 b - - 0 1", "k7/8/2n5/3K4/4r3/8/8/8 w - - 0 1"}) CHECK(says(loose) == 0);
   // He takes the queen or the rook, and the pawns still win.
