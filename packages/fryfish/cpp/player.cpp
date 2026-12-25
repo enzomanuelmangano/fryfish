@@ -27,7 +27,7 @@ constexpr double MATES_FROM = 800, KNOWN_IN = 500, KNOWN = 0.05;
 constexpr size_t MOST_THOUGHTS = 12;
 
 // Pawns, as they are felt: the tenth one lost weighs less than the first. Not against
-// a king alone: he knows what to do there, and every step of it counts.
+// a king alone: every step counts there.
 double felt(int score, bool kingAlone) {
   const double pawns = double(score) / 100;
   return kingAlone ? pawns * 10 : pawns / (1 + std::abs(pawns) / 8);

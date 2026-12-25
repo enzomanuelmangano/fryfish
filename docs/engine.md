@@ -88,7 +88,7 @@ So half of the positions say as much, when each question starts from what the on
 
 - **A weak level errs like a person.** Until 0.1.0-beta.4 it was a strong engine made blind: noise on every evaluation, and now and then a move without a look at the reply. It lost as often as a player of its strength, but not in the same way: at level 200 it gave a piece away three times as often as people do, moved the same pieces to and fro, and found what nobody there finds. Now the moves that come to its mind are those of people.
 - `cpp/people` is a small network (28 planes, 32 channels, 3 residual blocks, whole numbers only, 75 KB, 47 packed) that says how likely a person of a rating is to play each legal move. It learnt from the rated games Lichess publishes (CC0), eight hundred thousand boards for every 200 points from 500 to 2500. Beside the board it is told what a glance at each move says (`Glimpse`): whether it wins or loses an exchange, whether it leaves something hanging or a mate in one, how much it drops. So it knows not only what people see but what they miss.
-- A level is a `Style`: `rating` (whose moves come to its mind), `care` (how much a pawn lost puts it off one of them), `nodes` (how far it looks before it decides), `whim` (how far from the first move it strays: 1, as people do). `cpp/levels.h` holds one per 100 points and `styleOf` goes between them smoothly. The weakest do not look at all; the strongest are the search and nothing else.
+- A level is a `Style`: `rating` (whose moves come to its mind), `care` (how much a pawn lost puts it off one of them), `nodes` (how far it looks before it decides), `whim` (how far from the first move it strays: 1, as people do). `cpp/levels.h` holds one per 100 points and `styleOf` goes between them smoothly. The weakest do not look at all, but against a king alone; the strongest are the search and nothing else.
 - How alike they are (`mirror`, 4,000 boards of real games, some of them among the millions it learnt from; in 100 boards, people / level):
 
   | Level | People rated | Loses an exchange | Leaves a rook or a queen | Allows mate in one | Loses four pawns | Same move |
@@ -105,14 +105,14 @@ So half of the positions say as much, when each question starts from what the on
 
   How it ends, mate / stalemate / draw in 100, from the first board of a rated game with nothing else left (18,970 with a queen, 9,576 with a rook; games given up or lost on time left out):
 
-  | Level | People rated | Queen: people | Before | Now | Rook: people | Before | Now |
+  | Level | People rated | Queen: people | 0.1.0-beta.5 | Now | Rook: people | 0.1.0-beta.5 | Now |
   | --- | --- | --- | --- | --- | --- | --- | --- |
   | 200 | 400 to 799 | 35 / 43 / 22 | 28 / 33 / 38 | the same | 22 / 7 / 71 | 15 / 2 / 83 | the same |
-  | 600 | 800 to 999 | 57 / 37 / 6 | 36 / 57 / 7 | 58 / 40 / 2 | 47 / 10 / 43 | 23 / 4 / 73 | 70 / 2 / 29 |
-  | 800 | 1000 to 1199 | 71 / 25 / 4 | 40 / 51 / 9 | 63 / 36 / 1 | 65 / 4 / 31 | 27 / 4 / 69 | 70 / 2 / 28 |
-  | 1100 | 1200 to 1399 | 83 / 14 / 3 | 49 / 34 / 17 | 73 / 26 / 1 | 78 / 2 / 20 | 23 / 1 / 77 | 77 / 1 / 22 |
+  | 600 | 800 to 999 | 57 / 37 / 6 | 37 / 56 / 7 | 58 / 40 / 2 | 47 / 10 / 43 | 24 / 3 / 73 | 70 / 2 / 29 |
+  | 800 | 1000 to 1199 | 71 / 25 / 4 | 36 / 56 / 8 | 63 / 36 / 1 | 65 / 4 / 31 | 25 / 5 / 70 | 70 / 2 / 28 |
+  | 1100 | 1200 to 1399 | 83 / 14 / 3 | 36 / 56 / 8 | 73 / 26 / 1 | 78 / 2 / 20 | 23 / 3 / 75 | 77 / 1 / 22 |
 
-  With a queen among other men, stalemates among those that end by mate or stalemate: at 600 19 in 100 (people 21), at 800 10 (15), at 1000 10 (10). "Before" already sees fewer stalemates at 1100, but has no way to mate. From 1200 up a level looks ahead anyway: hardly ever a stalemate.
+  With a queen among other men, stalemates among those that end by mate or stalemate: at 600 19 in 100 (people 21), at 800 10 (15), at 1000 10 (10). From 1200 up a level looks ahead anyway: hardly ever a stalemate.
 - Lost pawns are felt less and less, except against a king alone, where each step counts: without that a level went round and round and did not mate.
 - Game + level + seed always give the same move.
 - **Only a level plays like a person.** `analyse` never asks `cpp/people`: the search has no weakness in it any more, and what it answers is what it answered before, to the last point.
