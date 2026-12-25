@@ -1,6 +1,6 @@
 // Measures how far apart two ways of playing are, by playing them.
 //   ladder levels [games]                         every level against the one 100 below
-//   ladder styles games careless blur nodes careless blur nodes ...   each row against the next
+//   ladder styles games rating care nodes whim rating care nodes whim ...   each row against the next
 //   ladder won BOARDS                             whether a level wins what is won: a FEN on each line
 #include <algorithm>
 #include <atomic>
@@ -26,7 +26,7 @@ static int play(Player* players[2], const Style* styles[2], const Position& open
   game.plies = 8;
   // As in the app, one seed is one game.
   // Two clear-headed players who both see one of them winning need not go on.
-  const bool clear = !toTheEnd && !styles[WHITE]->careless && !styles[WHITE]->blur && !styles[BLACK]->careless && !styles[BLACK]->blur;
+  const bool clear = !toTheEnd && !styles[WHITE]->whim && !styles[BLACK]->whim;
   int decided = 0;
   for (int ply = 0; ply < 300; ply++) {
     const Position& p = game.position;
@@ -102,7 +102,7 @@ static void wins(const char* path, int threads) {
       if (std::abs(score) >= 500) boards.push_back({game->position, score > 0 ? game->position.side : ~game->position.side});
     }
   std::printf("%zu won boards\n", boards.size());
-  const Style defends{0, 0, 3000};
+  const Style defends{2500, 40, 3000, 0};
   for (int level = 600; level <= MAX_LEVEL; level += 300) {
     const Style style = styleOf(level);
     std::atomic<size_t> next{0};
@@ -137,7 +137,7 @@ int main(int argc, char** argv) {
   const int games = argc > 2 ? std::atoi(argv[2]) : 400;
   std::vector<Style> rows;
   if (styles)
-    for (int i = 3; i + 2 < argc; i += 3) rows.push_back({std::atof(argv[i]), std::atof(argv[i + 1]), std::strtoull(argv[i + 2], nullptr, 10)});
+    for (int i = 3; i + 3 < argc; i += 4) rows.push_back({std::atof(argv[i]), std::atof(argv[i + 1]), std::strtoull(argv[i + 2], nullptr, 10), std::atof(argv[i + 3])});
   else
     for (int level = MIN_LEVEL; level <= MAX_LEVEL; level += 100) rows.push_back(styleOf(level));
 
@@ -145,8 +145,8 @@ int main(int argc, char** argv) {
   for (size_t i = 1; i < rows.size(); i++) {
     const Score s = match(rows[i], rows[i - 1], games, threads);
     sum += s.elo();
-    std::printf("%2zu  careless %.3f blur %5.1f nodes %7llu   +%d =%d -%d   %+5.0f ±%.0f   total %+.0f\n", i, rows[i].careless, rows[i].blur,
-                (unsigned long long)rows[i].nodes, s.won, s.drawn, s.lost, s.elo(), s.margin(), sum);
+    std::printf("%2zu  rating %4.0f care %6.3f nodes %7llu whim %.3f   +%d =%d -%d   %+5.0f ±%.0f   total %+.0f\n", i, rows[i].rating, rows[i].care,
+                (unsigned long long)rows[i].nodes, rows[i].whim, s.won, s.drawn, s.lost, s.elo(), s.margin(), sum);
     std::fflush(stdout);
   }
 }

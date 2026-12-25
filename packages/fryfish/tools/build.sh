@@ -17,14 +17,14 @@ compile="${CXX:-clang++} $flags"
 together() { tr '\n' '\0' | xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN)" sh -c; }
 
 # Each file of the engine once.
-for file in attacks position search player network network-weights; do
+for file in attacks position search player people people-weights network network-weights; do
   [ -f "$core/$file.cpp" ] && echo "$compile -c $core/$file.cpp -o '$objects/$file.o'"
 done > "$objects/commands"
 echo "$compile -DFRYFISH_RECORD -c $core/search.cpp -o '$objects/search-record.o'" >> "$objects/commands"
 together < "$objects/commands"
 
 rules="'$objects/attacks.o' '$objects/position.o'"
-search="$rules '$objects/search.o' '$objects/player.o'"
+search="$rules '$objects/search.o' '$objects/player.o' '$objects/people.o' '$objects/people-weights.o'"
 {
   echo "$compile $rules ../tests/rules.cpp -o '$out/rules'"
   # What the network learns from: boards of real games, a teacher's scores, and the feeder of train.py.
@@ -38,7 +38,7 @@ search="$rules '$objects/search.o' '$objects/player.o'"
   # The network, compiled in or read from $FRYFISH_NETWORK.
   if [ -f "$core/network-weights.cpp" ]; then
     network="'$objects/network.o' '$objects/network-weights.o' -DFRYFISH_NETWORK_FILE"
-    for tool in uci selfplay ladder; do echo "$compile $search $network $tool.cpp -o '$out/$tool'"; done
+    for tool in uci selfplay ladder people mirror; do echo "$compile $search $network $tool.cpp -o '$out/$tool'"; done
     echo "$compile ${search/search.o/search-record.o} $network order.cpp -o '$out/order'"
     for test in engine answers puzzles; do echo "$compile $search $network ../tests/$test.cpp -o '$out/$test'"; done
   fi

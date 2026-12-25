@@ -14,7 +14,7 @@ cd packages/fryfish/tools
 | | |
 | --- | --- |
 | `tests/rules.cpp` | the rules of chess against published counts, and what a glance at the board sees |
-| `tests/engine.cpp` | network, search, levels, time limits, 60,000 damaged inputs |
+| `tests/engine.cpp` | network, search, levels, time limits, what people play, 60,000 damaged inputs |
 | `react-native-fryfish/tests` | the module's queue and thread, used from several threads at once |
 | `tests/answers.cpp` | fixed questions, compared with `answers.json` |
 | `tests/puzzles.cpp` | 1,500 Lichess puzzles (CC0), from 500 to 3000, each move asked from an empty memory: at least 95.5% |
@@ -89,6 +89,20 @@ It prints how often the first move is right, and how many are tried before one i
 `calibrate.py` writes `cpp/levels.h`. With `--log FILE` every result is kept there: stopped, the same command goes on, and a second time only the arithmetic is done again. **Run it after any change to the network, the search or `player.cpp`**: those move every level. `--before` is the last release, so that a level goes on meaning what it meant: check it out elsewhere (`git worktree add`), build it, and give its `uci` and its `cpp/levels.h`. The yardstick is a UCI engine with `UCI_Elo`, used on this computer to say where 1450–3100 are; nothing of it reaches the app or the network.
 
 In `ladder levels` the steps are not all 100, and need not be (`engine.md`, Levels). `ladder won` sees what no match does: a network that is far stronger from the opening and does not know how to win an ending (`engine.md`, Endings).
+
+## What people play
+
+`cpp/people-weights.cpp` is learnt from real games: which move a person of each rating played, on boards of every kind.
+
+```sh
+zstdcat lichess_db_standard_rated_2024-05.pgn.zst | ../build/people seen 1000000 5    # boards, for every 200 points; threads
+./people.py learn seen people.npz --steps 24000                                       # half an hour on the GPU of a Mac
+./people.py judge seen people.npz                                                     # how often it plays what the person did
+./people.py pack people.npz people.net && ./embed-people.py people.net                # writes cpp/people-weights.cpp
+zstdcat … | ../build/mirror 400 700 20000 5                                           # does level 400 err as people rated 700 do
+```
+
+One game in 50 is never learnt from, and `judge` asks about those. `mirror` puts a level on boards where a person of a rating was to move and counts the mistakes of both, kind by kind: an exchange lost, a piece left hanging, a mate missed. **A level is good when the two columns are alike, not when the level is strong**: strength is what `calibrate.py` is for. Then the levels, as after any change to the player.
 
 ## The network
 

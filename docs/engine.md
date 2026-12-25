@@ -5,12 +5,12 @@ A chess engine in C++ (`packages/fryfish`) and its Nitro module (`packages/react
 ## What it is
 
 - `fryfish/cpp` is plain C++20 and knows nothing of Nitro, so the same files build on a computer for tests and calibration. `HybridFryfish` adds a queue, a thread and promises.
-- `cpp/position` rules, `cpp/search` principal variation search and `cpp/numbers.h` its numbers, `cpp/network` the evaluation (768 inputs for each of four places of our king, the board mirrored → 512×2, squared → 8 outputs by material, int16, NEON on arm, plain loops elsewhere), `cpp/player` a level.
+- `cpp/position` rules, `cpp/search` principal variation search and `cpp/numbers.h` its numbers, `cpp/network` the evaluation (768 inputs for each of four places of our king, the board mirrored → 512×2, squared → 8 outputs by material, int16, NEON on arm, plain loops elsewhere), `cpp/people` what a person of a rating would play, `cpp/player` a level.
 - **Stockfish is the teacher and the yardstick, never an ingredient.** The network learnt what Stockfish thinks, at a glance, of a billion boards: quiet ones from the real games Lichess publishes (CC0), and some our own searches go through. None of its code or network is here, and it runs only on a computer.
 
 ## Light: keep it so
 
-- About 1.3 MB installed on arm64, 1.18 of them the network. Its 3.2 MB travel packed (`tools/embed.py`, `Unpacker`): the first engine opens them in 3 ms on a Mac, all engines share them, and they leave the memory with the last one.
+- About 1.3 MB installed on arm64, 1.18 of them the network and 0.05 what people play. The network's 3.2 MB travel packed (`tools/embed.py`, `Unpacker`): the first engine opens them in 3 ms on a Mac, all engines share them, and they leave the memory with the last one.
 - **A bigger network is not worth it**: see "Training" below.
 - Nothing at launch: no static initialiser. The object takes a few ms on the first question, on its own thread; the memory comes then too: 6 MB for a level, 22 for an analysis. `release()` leaves 1 of them, the tables of the attacks; in 0.1.0-beta.3 it left 3.7 to 4.6. What is big comes from `mmap` (`pages.h`): `free` keeps such a block for the next caller.
 - The magic numbers of `attacks.cpp` are constants. Searching for them at start cost 189 ms.
@@ -60,6 +60,8 @@ How often a level wins against a defender who looks at 3,000 positions, from 215
 | The new network alone | 37% | 62% | 63% | 74% | 84% |
 | With the rule | 77% | 90% | 95% | 99% | 100% |
 
+And who errs like a person, 211 such boards: 37% at 600, 45% at 900, 72% at 1200, 88% at 1500, 96% at 2100, 98% at 2400, 100% from 2700. Below 1200 it is weaker there than it was, as people are.
+
 - From 2,158 endings of real games, 2,000 positions a move, against 0.1.0-beta.3: -9 ± 4 points without the rule, +22 ± 4 with it.
 - The same level is worth a little less there than in 0.1.0-beta.3, from endings with 8 men or fewer: -20 (-24 to -15) at 2000, -10 (-14 to -5) at 2400, -3 (-8 to +2) at 2800.
 - Still odd: with a king and his last man left it may give the queen or a rook for that man when the rest wins too (6 of such games in 100, all won), and a level 100 may not mate with a queen.
@@ -84,15 +86,32 @@ So half of the positions say as much, when each question starts from what the on
 
 ## Levels
 
-- A level is a `Style`: `careless` (chance of not looking at the reply), `blur` (centipawns of noise on every evaluation), `nodes`. `cpp/levels.h` holds one per 100 points and `styleOf` goes between them smoothly.
-- **The noise belongs to the position** (a hash of its key and the seed), not to the moment: the search stays consistent, and game + level + seed always give the same move.
-- **Weakness must be smooth or it cannot be calibrated.** The first design (choose among the best few lines with a margin) had plateaus (54 draws in 60) and cliffs (+708) between neighbours. Noise in the evaluation has neither.
-- **`levels.h` is measured, never edited.** Run `calibrate.py` after any change to network, search or player: each moves every level. Then `ladder levels 400` to check: every level beats the one below. Its steps are 130 to 150 up to 500, 70 to 130 up to 1400, 60 to 90 up to 2100, 85 to 110 up to 2400, then 110 to 200.
-- The scale is the yardstick's, from 1450 up. **It gets positions, not time**: short of them on a busy computer it plays below its rating. Lower, a level is what it was in the version before, measured against it: the yardstick, at its floor, plays more than 100 points below its number, and nothing measures 600 honestly, so those are "this much weaker", not a human rating.
+- **A weak level errs like a person.** Until 0.1.0-beta.4 it was a strong engine made blind: noise on every evaluation, and now and then a move without a look at the reply. It lost as often as a player of its strength, but not in the same way: at level 200 it gave a piece away three times as often as people do, moved the same pieces to and fro, and found what nobody there finds. Now the moves that come to its mind are those of people.
+- `cpp/people` is a small network (28 planes, 32 channels, 3 residual blocks, whole numbers only, 75 KB, 47 packed) that says how likely a person of a rating is to play each legal move. It learnt from the rated games Lichess publishes (CC0), eight hundred thousand boards for every 200 points from 500 to 2500. Beside the board it is told what a glance at each move says (`Glimpse`): whether it wins or loses an exchange, whether it leaves something hanging or a mate in one, how much it drops. So it knows not only what people see but what they miss.
+- A level is a `Style`: `rating` (whose moves come to its mind), `care` (how much a pawn lost puts it off one of them), `nodes` (how far it looks before it decides), `whim` (how far from the first move it strays: 1, as people do). `cpp/levels.h` holds one per 100 points and `styleOf` goes between them smoothly. The weakest do not look at all; the strongest are the search and nothing else.
+- How alike they are (`mirror`, 4,000 boards of real games, some of them among the millions it learnt from; in 100 boards, people / level):
+
+  | Level | People rated | Loses an exchange | Leaves a rook or a queen | Allows mate in one | Loses four pawns | Same move |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 200 | 600 | 4.0 / 4.3 | 5.8 / 5.4 | 2.3 / 2.2 | 7.0 / 6.9 | 29.5 |
+  | 500 | 800 | 3.2 / 2.1 | 4.2 / 3.8 | 1.2 / 1.1 | 4.6 / 4.6 | 32.5 |
+  | 800 | 1100 | 2.5 / 1.4 | 3.8 / 3.2 | 1.0 / 0.9 | 3.3 / 3.5 | 35.4 |
+  | 1000 | 1300 | 1.4 / 1.2 | 3.6 / 3.6 | 0.9 / 0.9 | 2.7 / 3.1 | 35.9 |
+  | 1500 | 1900 | 1.3 / 0.6 | 3.4 / 3.3 | 0.4 / 0.2 | 1.8 / 1.4 | 37.6 |
+  | 2100 | 2300 | 1.2 / 0.7 | 2.8 / 2.6 | 0.3 / 0.2 | 1.1 / 0.4 | 45.1 |
+
+- What it finds by looking joins its thoughts even when it is a move that comes to nobody's mind, and it costs it nothing: that is how a level gets better than the people it learnt from. From 2300 up it strays less and less, and from 2800 on it is the search alone.
+- Lost pawns are felt less and less, except against a king alone, where each step counts: without that a level went round and round and did not mate.
+- Game + level + seed always give the same move.
+- **Only a level plays like a person.** `analyse` never asks `cpp/people`: the search has no weakness in it any more, and what it answers is what it answered before, to the last point.
+- **Weakness must be smooth or it cannot be calibrated.** The first design (choose among the best few lines with a margin) had plateaus (54 draws in 60) and cliffs (+708) between neighbours. Neither a mixture of ratings nor a growing care has any.
+- **Below 1100 a level is a person, not a strength.** As weak as in the version before, level 300 had to be sent below the weakest people anybody learnt from, and there it made its mistakes up again: it lost an exchange 12.7 times in 100, where people rated 700 do 3.6. So 100 is who plays there as those rated 500 on Lichess, 1100 as those rated 1300, evenly between: about whom most beginners know by those numbers. The lowest levels are stronger than they were for it (level 100 is about the 550 of before) and nearer one another: 30 to 100 points a step.
+- **`levels.h` is measured, never edited.** Run `calibrate.py` after any change to network, search or player: each moves every level. Then `ladder levels 400` to check: every level beats the one below. Its steps are 45 to 100 up to 700, 10 to 30 up to 1100, 55 to 150 up to 2500, then 120 to 230.
+- The scale is the yardstick's, from 1450 up. **It gets positions, not time**: short of them on a busy computer it plays below its rating. Lower the yardstick plays more than 100 points below its number and nothing measures 600 honestly: from 1100 to 1450 a level is what it was in the version before, measured against it, and below 1100 it is a person.
 - **A point of games against ourselves is not a point of rating**: around 2000 a hundred of ours are 180 of rating, from 2500 up only 60. So a match says how strong the place we played from is, and not where on our own scale the other's rating is. Read the second way, this network's 2700 came out 60 too weak and its 3100 150 too strong, with three times the positions.
-- How sure a level is (19 times in 20): ± 15 up to 1400, ± 25 up to 2500, ± 35 up to 3000, ± 55 at 3100. Each against the same level of 0.1.0-beta.3, new games, all played to the end: between +20 and -35 (± 13), +4 on average up to 1400 and -15 from 1500 up.
-- The first 10 plies always carry a little noise, so two games differ: not always at the top, where after 10 half moves 18 of 24 did at 3100.
-- One seed is one game, in the app and in the tools. The careless roll also mixes in the move number, and `glance` takes a board already seen for a draw: without either a weak level drew won endings by playing the same move three times.
+- How sure a level is (19 times in 20): ± 20 from 1100 to 2700, ± 40 up to 3000, ± 80 at 3100. 3000 and 3100 were carried on, not measured, before: they look at twice as much now.
+- The first 10 plies always carry a little noise, so two games differ: not always at the top, where after 10 half moves 16 of 24 did at 3100.
+- One seed is one game, in the app and in the tools. The draw of a move also mixes in the move number, and who is ahead does not go back to a board already seen: without either a weak level drew won endings by playing the same move three times.
 
 ## Scores
 

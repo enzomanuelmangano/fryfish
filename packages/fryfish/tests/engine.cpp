@@ -3,10 +3,12 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <random>
 #include <thread>
 
+#include "../cpp/people.h"
 #include "../cpp/player.h"
 
 using namespace fry;
@@ -135,8 +137,8 @@ static void levels() {
   }
   for (int level = MIN_LEVEL; level < MAX_LEVEL; level += 50) {
     const Style a = styleOf(level), b = styleOf(level + 50);
-    CHECK(a.careless >= b.careless && a.blur >= b.blur && a.nodes <= b.nodes);
-    CHECK(a.careless > b.careless || a.blur > b.blur || a.nodes < b.nodes);  // never two the same
+    CHECK(a.rating <= b.rating && a.care <= b.care && a.nodes <= b.nodes && a.whim >= b.whim);
+    CHECK(a.rating < b.rating || a.care < b.care || a.nodes < b.nodes || a.whim > b.whim);  // never two the same
   }
   // Stalemate and mate: nothing to play. One legal move: that one.
   CHECK(!player.choose(game("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"), styleOf(1000), 1, 1000).move);
@@ -145,15 +147,13 @@ static void levels() {
 }
 
 // A queen and a rook up, with a move that brings the same board back: however
-// weak he is, the careless look does not go round in circles.
+// weak he is, he does not go round in circles.
 static void noDrawWhenWinning() {
   const Game g = *Game::from("4R3/8/Pk6/6p1/8/3K2pQ/4P3/8 w - - 0 40",
                              {"e8a8", "g3g2", "h3g2", "b6b5", "g2e4", "g5g4", "e4b7", "b5c5", "b7e4", "c5b5", "e4b7", "b5c5"});
   Player player;
-  Style careless = styleOf(700);
-  careless.careless = 1;
   int circles = 0;
-  for (uint64_t seed = 0; seed < 300; seed++) circles += player.choose(g, careless, seed, 1000).move.uci() == "b7e4";
+  for (uint64_t seed = 0; seed < 300; seed++) circles += player.choose(g, styleOf(100 + int(seed % 10) * 100), seed, 1000).move.uci() == "b7e4";
   CHECK(!circles);
 }
 
@@ -482,6 +482,42 @@ static void kingAlone() {
     CHECK(says(won) < -100);
 }
 
+// What comes to a person's mind: the same for both sides, at any rating, and what
+// everybody knows.
+static void whatPeoplePlay() {
+  Accumulators eyes(openNetwork());
+  const auto ask = [&](const Game& g, int rating) {
+    MoveList legal;
+    g.position.generateLegal(legal);
+    Glimpse glimpses[256];
+    Glimpse::of(g.position, legal, eyes, glimpses);
+    int out[256];
+    people().ask(Sight::of(g.position, g.last, g.before), g.position, legal, glimpses, rating, out);
+    std::map<std::string, int> drawn;
+    for (int i = 0; i < legal.size; i++) drawn[legal[i].uci()] = out[i];
+    return drawn;
+  };
+  const auto first = [](const std::map<std::string, int>& drawn) {
+    return std::max_element(drawn.begin(), drawn.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
+  };
+  const Game white = game("r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 3 9");
+  const Game black = game("r3kb1r/pppq2pp/2n1bp2/3np3/8/2NP1NP1/PP2PPBP/R1BQ1RK1 b kq - 3 9");
+  for (int rating = -1000; rating <= 4000; rating += 250) {
+    const auto a = ask(white, rating), b = ask(black, rating);
+    CHECK(a.size() == b.size());
+    for (const auto& [move, drawn] : a) {
+      std::string other = move;
+      for (char& c : other)
+        if (c >= '1' && c <= '8') c = char('1' + '8' - c);
+      CHECK(b.at(other) == drawn && std::abs(drawn) < 1 << 20);
+    }
+  }
+  for (int rating = 500; rating <= 2500; rating += 500) {
+    CHECK(first(ask(*Game::from(Position::START, {}), rating)) == "e2e4");
+    CHECK(first(ask(*Game::from(Position::START, {"e2e4", "d7d5", "e4d5"}), rating)) == "d8d5");
+  }
+}
+
 // What is told about a score never puts two of them the other way round, says the
 // same to both sides, leaves draws and mates alone, and a man less changes little.
 static void told() {
@@ -501,6 +537,7 @@ int main() {
   mates();
   draws();
   lines();
+  whatPeoplePlay();
   levels();
   units();
   sharedNetwork();

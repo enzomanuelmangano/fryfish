@@ -88,17 +88,6 @@ constexpr int CORRECTION_SIZE = 16384;
 
 }  // namespace
 
-int blurred(int score, Key key, int blur, uint64_t seed) {
-  if (!blur) return score;
-  uint64_t x = (key ^ seed) + 0x9E3779B97F4A7C15ULL;
-  x = (x ^ x >> 30) * 0xBF58476D1CE4E5B9ULL;
-  x = (x ^ x >> 27) * 0x94D049BB133111EBULL;
-  x ^= x >> 31;
-  // Four bytes added up are close to a bell curve, 148 wide.
-  const int luck = int8_t(x) + int8_t(x >> 8) + int8_t(x >> 16) + int8_t(x >> 24);
-  return score + blur * luck / 148 * 400 / (400 + std::abs(score));
-}
-
 // Held against a much stronger judge, the scores were shy when a side is better, by the
 // same amount at every budget. With few men a small advantage came to nothing, and a clear
 // one was worth more than it said. This is what was missing at a few of them, with a
@@ -714,7 +703,7 @@ int Worker::evaluate(const Position& p, int raw) const {
   const int correction = learned_.pawns[p.side][p.pawnKey % CORRECTION_SIZE] + learned_.pieces[p.side][WHITE][p.pieceKeys[WHITE] % CORRECTION_SIZE] +
                          learned_.pieces[p.side][BLACK][p.pieceKeys[BLACK] % CORRECTION_SIZE];
   const int value = raw * (220 - p.halfmoves) / 220 + correction / CORRECTION_PART;
-  return std::clamp(blurred(value, p.key, limits_.blur, limits_.seed), -MATE_BOUND + 1, MATE_BOUND - 1);
+  return std::clamp(value, -MATE_BOUND + 1, MATE_BOUND - 1);
 }
 
 void Worker::learnCorrection(const Position& p, int depth, int difference) {
