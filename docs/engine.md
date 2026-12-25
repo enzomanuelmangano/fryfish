@@ -60,7 +60,7 @@ How often a level wins against a defender who looks at 3,000 positions, from 215
 | The new network alone | 37% | 62% | 63% | 74% | 84% |
 | With the rule | 77% | 90% | 95% | 99% | 100% |
 
-And who errs like a person, 211 such boards: 37% at 600, 45% at 900, 72% at 1200, 88% at 1500, 96% at 2100, 98% at 2400, 100% from 2700. Below 1200 it is weaker there than it was, as people are.
+And who errs like a person, 211 such boards: 37% at 600, 45% at 900, 72% at 1200, 88% at 1500, 96% at 2100, 98% at 2400, 100% from 2700. Below 1200 it is weaker there than it was, as people are; and 1100 is worse than they are at one thing: against a king alone it ends one game in 4 with a stalemate, people rated 1300 one in 8 (nothing in `Glimpse` says stalemate).
 
 - From 2,158 endings of real games, 2,000 positions a move, against 0.1.0-beta.3: -9 ± 4 points without the rule, +22 ± 4 with it.
 - The same level is worth a little less there than in 0.1.0-beta.3, from endings with 8 men or fewer: -20 (-24 to -15) at 2000, -10 (-14 to -5) at 2400, -3 (-8 to +2) at 2800.

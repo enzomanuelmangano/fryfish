@@ -95,7 +95,7 @@ In `ladder levels` the steps are not all 100, and need not be (`engine.md`, Leve
 `cpp/people-weights.cpp` is learnt from real games: which move a person of each rating played, on boards of every kind.
 
 ```sh
-zstdcat lichess_db_standard_rated_2024-05.pgn.zst | ../build/people seen 1000000 5    # boards, for every 200 points; threads
+zstdcat lichess_db_standard_rated_2026-11.pgn.zst | ../build/people seen 1000000 5    # boards, for every 200 points; threads
 ./people.py learn seen people.npz --steps 24000                                       # half an hour on the GPU of a Mac
 ./people.py judge seen people.npz                                                     # how often it plays what the person did
 ./people.py pack people.npz people.net && ./embed-people.py people.net                # writes cpp/people-weights.cpp
