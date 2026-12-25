@@ -1,6 +1,6 @@
 {
   "name": "fryfish",
-  "version": "0.1.0-beta.4",
+  "version": "0.1.0-beta.5",
   "description": "A small chess engine in C++ with a neural network inside: it plays at any level from 100 to 3100, and analyses",
   "files": [
     "cpp",
