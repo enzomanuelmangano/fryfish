@@ -1,15 +1,30 @@
 #include "player.h"
+#include "people.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace fry {
 
 namespace {
 
-// In the first moves he is never quite sure, so that two games are not the same.
+// In the first moves he plays what he likes among what is good, or two games were the same.
 constexpr int OPENING_PLIES = 10;
-constexpr int OPENING_BLUR = 10;
+constexpr double OPENING_WHIM = 1, OPENING_CARE = 20;
+
+// A move fifty times less likely than the first is nobody's.
+constexpr int FAR_FETCHED = 4006;  // log(50) in 1024ths
+constexpr double BACK_AGAIN = 2;
+constexpr int AHEAD = 100;
+constexpr size_t MOST_THOUGHTS = 12;
+
+// Pawns, as they are felt: the tenth one lost weighs less than the first. Not against
+// a king alone: he knows what to do there, and every step of it counts.
+double felt(int score, bool kingAlone) {
+  const double pawns = double(score) / 100;
+  return kingAlone ? pawns * 10 : pawns / (1 + std::abs(pawns) / 8);
+}
 
 // What each level was measured to need (docs/tools.md): one row
 // every 100 points from MIN_LEVEL.
@@ -34,7 +49,7 @@ FRYFISH_SMALL Style styleOf(int level) {
   const double t = at - double(below);
   const Style &a = STYLES[below], &b = STYLES[above];
   const auto mix = [t](double x, double y) { return x + (y - x) * t; };
-  return {mix(a.careless, b.careless), mix(a.blur, b.blur), uint64_t(std::llround(std::exp(mix(std::log(double(a.nodes)), std::log(double(b.nodes))))))};
+  return {mix(a.rating, b.rating), mix(a.care, b.care), uint64_t(std::llround(std::exp(mix(std::log(double(a.nodes)), std::log(double(b.nodes)))))), mix(a.whim, b.whim)};
 }
 
 FRYFISH_SMALL std::optional<Game> Game::from(std::string_view fen, const std::vector<std::string>& moves) {
@@ -44,62 +59,100 @@ FRYFISH_SMALL std::optional<Game> Game::from(std::string_view fen, const std::ve
   for (const std::string& text : moves) {
     const Move m = g.position.parse(text);
     if (!m) return std::nullopt;
-    g.played.push_back(g.position.key);
-    g.position = g.position.after(m);
-    g.plies++;
+    g.play(m);
   }
   return g;
 }
 
 FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64_t seed, int64_t hardMs) {
+  const auto began = std::chrono::steady_clock::now();
+  const auto spent = [&] { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count(); };
   const Position& p = game.position;
-  // A move of a level ends any series, a careless one too.
+  // A move of a level ends any series.
   analysed_.clear();
   series_.clear();
-  const int blur = std::max(int(std::lround(style.blur)), game.plies < OPENING_PLIES ? OPENING_BLUR : 0);
-  seed = shuffled(seed);
-  // The move number too: careless once in a position is not careless there for ever.
-  const double luck = double(shuffled(seed ^ p.key ^ uint64_t(game.plies)) >> 11) / 9007199254740992.0;
-  if (luck < style.careless) return glance(game, blur, seed);
-
-  // What an earlier question left behind would make the answer depend on it.
-  engine_.clear(style.nodes);
-  Limits limits;
-  limits.hardMs = hardMs;
-  limits.softNodes = style.nodes;
-  limits.hardNodes = style.nodes * 3;
-  limits.blur = blur;
-  limits.seed = seed;
-  const Result r = engine_.search(p, game.played, limits);
-  return {r.best(), shown(r.score, popcount(p.occupied())), r.depth, r.nodes, r.ms};
-}
-
-// The board after each of his moves, and not a move further.
-FRYFISH_SMALL Choice Player::glance(const Game& game, int blur, uint64_t seed) {
-  const Position& p = game.position;
   MoveList legal;
   p.generateLegal(legal);
-  Choice choice;
-  choice.score = -INFINITE_SCORE;
-  for (Move m : legal) {
-    const Position next = p.after(m);
-    MoveList replies;
-    next.generateLegal(replies);
+  if (!legal.size) return {};
+  const bool opening = game.plies < OPENING_PLIES;
+  const double whim = opening ? std::max(style.whim, OPENING_WHIM) : style.whim;
+  const double care = opening ? std::min(style.care, OPENING_CARE) : style.care;
+
+  // What comes to his mind.
+  Glimpse glimpses[256];
+  Glimpse::of(p, legal, *eyes_, glimpses);
+  int drawn[256];
+  people().ask(Sight::of(p, game.last, game.before), p, legal, glimpses, int(std::lround(style.rating)), drawn);
+  const int most = *std::max_element(drawn, drawn + legal.size);
+  eyes_->reset(p);
+  const bool kingAlone = popcount(p.colors[~p.side]) == 1;
+  const int atGlance = eyes_->evaluate(p);
+  const bool isAhead = atGlance > AHEAD;
+  struct Thought {
+    Move move;
+    double worth;
     int score;
-    if (!replies.size) {
-      score = next.inCheck() ? MATE_SCORE - 1 : 0;
-    } else if (std::find(game.played.begin(), game.played.end(), next.key) != game.played.end()) {
-      score = 0;  // going round in circles is a draw, even a queen up
-    } else {
-      glance_->reset(next);
-      score = -blurred(glance_->evaluate(next), next.key, blur, seed);
+  };
+  std::vector<Thought> mind;
+  for (int i = 0; i < legal.size; i++)
+    if (drawn[i] > most - FAR_FETCHED) {
+      // Who is ahead does not go back where he was: a weak player would go round in circles for ever.
+      const Key after = p.after(legal[i]).key;
+      const bool again = std::find(game.played.begin(), game.played.end(), after) != game.played.end();
+      mind.push_back({legal[i], double(drawn[i]) / People::ONE - (again ? isAhead ? 100 : BACK_AGAIN : 0), atGlance});
     }
-    if (score > choice.score) choice.move = m, choice.score = score;
+  // Never two alike: which one a library leaves first would be another move.
+  std::sort(mind.begin(), mind.end(), [](const Thought& a, const Thought& b) { return a.worth != b.worth ? a.worth > b.worth : a.move.raw < b.move.raw; });
+  if (mind.size() > MOST_THOUGHTS) mind.resize(MOST_THOUGHTS);
+
+  Choice choice;
+  if (care > 0) {
+    // What he finds by looking, were it a move that comes to nobody's mind…
+    // What an earlier question left behind would make the answer depend on it.
+    engine_.clear(style.nodes);
+    Limits limits;
+    // Half for each look, or the second, which weighs what came to his mind, would see nothing.
+    limits.hardMs = hardMs == INT64_MAX ? hardMs : std::max<int64_t>(1, (hardMs - spent()) / (whim > 0 ? 2 : 1));
+    limits.softNodes = style.nodes;
+    limits.hardNodes = style.nodes * 3;
+    Result r = engine_.search(p, game.played, limits);
+    choice = {r.best(), r.score, r.depth, r.nodes};
+    if (whim <= 0) mind = {{r.best(), 0, r.score}};
+    const auto isBest = [&](const Thought& t) { return t.move == choice.move; };
+    if (std::none_of(mind.begin(), mind.end(), isBest)) {
+      const auto at = std::find(legal.begin(), legal.end(), choice.move) - legal.begin();
+      mind.push_back({choice.move, double(drawn[at]) / People::ONE, 0});
+    }
+    // …and what he then sees of those that came to it.
+    if (mind.size() > 1) {
+      limits.lines = int(mind.size());
+      for (const Thought& t : mind) limits.among.push_back(t.move);
+      if (hardMs != INT64_MAX) limits.hardMs = std::max<int64_t>(1, hardMs - spent());
+      r = engine_.search(p, game.played, limits);
+      int worst = r.score;
+      for (const Line& line : r.others) worst = std::min(worst, line.score);
+      for (Thought& t : mind) {
+        t.score = t.move == r.best() ? r.score : worst;
+        for (const Line& line : r.others)
+          if (!line.moves.empty() && line.moves[0] == t.move) t.score = line.score;
+        t.worth -= care * (felt(r.score, kingAlone) - felt(t.score, kingAlone));
+      }
+      choice.nodes += r.nodes;
+    } else {
+      mind[0].score = r.score;  // the one that came to his mind is the one he found
+    }
   }
-  if (!choice.move) return {};
+
+  // The move number too: a whim in a position is not a whim there for ever.
+  seed = shuffled(shuffled(seed) ^ p.key ^ uint64_t(game.plies));
+  double best = -1e9;
+  for (const Thought& t : mind) {
+    const double luck = (double(shuffled(seed ^ t.move.raw) >> 11) + 0.5) / 9007199254740992.0;
+    const double worth = t.worth - whim * std::log(-std::log(luck));
+    if (worth > best) best = worth, choice.move = t.move, choice.score = t.score;
+  }
   choice.score = shown(choice.score, popcount(p.occupied()));
-  choice.depth = 1;
-  choice.nodes = uint64_t(legal.size);
+  choice.ms = spent();
   return choice;
 }
 

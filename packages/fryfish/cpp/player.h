@@ -11,16 +11,19 @@ namespace fry {
 constexpr int MIN_LEVEL = 100;
 constexpr int MAX_LEVEL = 3100;
 
-// How a level plays. A weak player is not a random one: he misjudges what he
-// sees, and at times does not look at the answer to his move. Each of the three
-// moves his strength smoothly, which is what makes a level exact.
+// How a level plays. The moves that come to his mind are those of a person of
+// `rating`, mistakes included: people.h. Then he looks at them, and the further he
+// looks and the more he cares, the fewer of the bad ones are left. Each moves his
+// strength smoothly, which is what makes a level exact.
 struct Style {
-  // How often he only looks at the board after his own move, and not at the reply.
-  double careless = 0;
-  // How blurred his judgement is, in centipawns.
-  double blur = 0;
+  // Whose moves come to his mind.
+  double rating = 1500;
+  // How much a pawn lost puts him off a move. Nothing: he plays what he thought of.
+  double care = 0;
   // How many positions he looks at before he decides.
-  uint64_t nodes = 1;
+  uint64_t nodes = 0;
+  // How far from the first move that comes to his mind he strays: 1, as people do.
+  double whim = 1;
 };
 
 Style styleOf(int level);
@@ -29,6 +32,14 @@ struct Game {
   Position position;
   std::vector<Key> played;  // keys of the positions before this one
   int plies = 0;
+
+  Move last, before;    // the move just played, and the one before it: empty when unknown
+
+  void play(Move m) {
+    played.push_back(position.key);
+    position = position.after(m);
+    before = last, last = m, plies++;
+  }
 
   // Nothing when the FEN or a move is not legal.
   static std::optional<Game> from(std::string_view fen, const std::vector<std::string>& moves);
@@ -44,7 +55,7 @@ struct Choice {
 
 class Player {
  public:
-  explicit Player(size_t megabytes = 16) : engine_(megabytes), glance_(new Accumulators(openNetwork())) {}
+  explicit Player(size_t megabytes = 16) : engine_(megabytes), eyes_(new Accumulators(openNetwork())) {}
 
   // The same game, style and seed give the same move
   // (unless it is so slow that `hardMs` cuts it short).
@@ -72,12 +83,10 @@ class Player {
   Engine& engine() { return engine_; }
 
  private:
-  Choice glance(const Game& game, int blur, uint64_t seed);
-
   Engine engine_;
   std::vector<Key> analysed_;  // the game of the last analysis, if `engine_` still remembers it
   std::string series_;  // and the series it was of
-  std::unique_ptr<Accumulators> glance_;
+  std::unique_ptr<Accumulators> eyes_;
 };
 
 }  // namespace fry

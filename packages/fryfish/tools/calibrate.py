@@ -11,12 +11,19 @@ BUILD is what build.sh made. YARDSTICK is a UCI engine that plays at a rating
 are; nothing of it, and no game of it, reaches the app or the network. UCI and
 LEVELS.h are the version before: its `uci` program and its levels.
 
-How: weakness is one road, from careless and blurred to clear and deep
-(`road`). Neighbours along it play each other, which gives each place of it a
+How: weakness is one road, from what comes to a beginner's mind to what a deep
+search finds (`road`). Neighbours along it play each other, which gives each place of it a
 number. Then places of the road play others whose rating is known: the levels of
 the version before, so that a number goes on saying what it said, and from 1450
 up the yardstick too. (Lower it says little: at its floor it plays more than 100
 points below its number.)
+
+Below `JOIN` a level is not as strong as some engine was: it is a person. Nothing
+measures 600 honestly, and to be as weak as a number said, a level had to be sent
+below the weakest people anybody learnt from (`WEAKEST`), where it made up its
+mistakes. So 100 plays as those do, `JOIN` where the matches put it, and between
+them the rating goes up evenly. It is weaker by less at each step than 100 points,
+as people are who are weak in the same ways.
 
 A match says one thing: at this place we play like the other's rating plus what
 we are ahead. One smooth curve from place to rating goes through all of them, and
@@ -46,7 +53,8 @@ from typing import NamedTuple
 
 HERE = pathlib.Path(__file__).parent
 LEVELS = HERE / "../cpp/levels.h"
-TOP = 1_500_000
+TOP = 60_000
+STRAYS, CLEAR = 0.55, 0.7  # places of the road
 RUNGS = 41
 # Ratings to ask the yardstick for, and how many positions it looks at then. It
 # chooses its move at a depth that goes with the rating, and these are enough to
@@ -56,6 +64,8 @@ YARDSTICK = {
     2325: 30_000, 2450: 30_000, 2575: 50_000, 2700: 80_000, 2800: 200_000, 2900: 300_000, 3000: 750_000,
 }  # fmt: skip
 BEFORE = range(100, 2901, 100)  # levels of the version before to ask: 3000 and 3100 were carried on there, not measured
+JOIN = 1100  # from here up the matches say what a level is, below it people do
+WEAKEST = 500  # of the people learnt from: about who is rated 100 where most beginners play
 ONE_GAME = 290  # points one game is unsure by; a match of n, this / sqrt(n)
 NEAR, FAR = 90, 300  # a match this near to what was aimed at is a good one; one won by more than that is left out
 DOUBT = 0.1  # and one between is unsure by this much of what it was won by, however many its games
@@ -66,18 +76,24 @@ BENDS, LENGTHS, OWN = (60, 120, 200, 300, 450), (250, 350, 500, 700, 1000), (1, 
 
 
 def road(x):
-    """The way of playing at x, from 0 (weakest) to 1 (`TOP` positions)."""
-    careless = 0.95 * max(0.0, 1 - x / 0.36)
-    blur = 500 * max(0.0, 1 - x / 0.5) ** 1.6
-    nodes = 50 * (TOP / 50) ** max(0.0, (x - 0.22) / 0.78)
-    return careless, blur, round(nodes)
+    """The way of playing at x, from 0 (weakest) to 1 (`TOP` positions): rating, care, nodes, whim."""
+    rating = 100 + 2400 * min(1.0, x / 0.62)
+    care = 40 * (max(0.0, x - 0.3) / 0.55) ** 3
+    # Straying costs more the further he looks: past here he strays less and less instead of
+    # looking further, and from CLEAR on he is the search and nothing else.
+    if x <= STRAYS:
+        nodes = 50 * 30_000 ** (max(0.0, x - 0.4) / 0.6)
+    elif x <= CLEAR:
+        nodes = between([(STRAYS, math.log(1_000)), (CLEAR, math.log(2_400))], x)
+    else:
+        nodes = between([(CLEAR, math.log(2_400)), (1, math.log(TOP))], x)
+    whim = min(1.0, max(0.0, (CLEAR - x) / (CLEAR - STRAYS)))
+    return rating, care, round(nodes if x <= STRAYS else math.exp(nodes)), whim
 
 
-def along(careless, blur, nodes):
-    """`road` read backwards, by what changes there."""
-    if careless > 0:
-        return (1 - careless / 0.95) * 0.36
-    return 0.5 * (1 - (blur / 500) ** (1 / 1.6)) if blur > 0.05 else 0.22 + 0.78 * math.log(nodes / 50) / math.log(TOP / 50)
+def guess(level):
+    """About where on the road a level is: only for the first question."""
+    return 0.03 + 0.67 * level / 3100
 
 
 def games(base, positions, least):
@@ -86,13 +102,17 @@ def games(base, positions, least):
 
 
 def text(style):
-    return f"{style[0]:.3f} {style[1]:.1f} {style[2]}"
+    return f"{style[0]:.0f} {style[1]:.3f} {style[2]} {style[3]:.3f}"
 
 
 def rows(path):
-    """The ways of playing of a levels.h, by level."""
-    found = re.findall(r"\{([\d.]+), ([\d.]+), (\d+)\},  // (\d+)", pathlib.Path(path).read_text())
-    return {int(level): (float(careless), float(blur), int(nodes)) for careless, blur, nodes, level in found}
+    """The ways of playing of a levels.h, by level, as they are written there: a version may have had others."""
+    found = re.findall(r"\{([\d., ]+)\},  // (\d+)", pathlib.Path(path).read_text())
+    return {int(level): numbers.replace(",", "") for numbers, level in found}
+
+
+def nodes(row):
+    return int(row.split()[2])
 
 
 def between(points, x):
@@ -132,8 +152,8 @@ class Road:
     def __init__(self, args, log):
         self.args, self.log, self.points = args, log, [(0.0, 0.0)]  # (number, x)
         for i, line in enumerate(log.steps, 1):
-            careless, blur, nodes = road(i / (RUNGS - 1))
-            if f"careless {careless:.3f} blur {blur:5.1f} nodes {nodes:7d}" not in line:
+            rating, care, nodes, whim = road(i / (RUNGS - 1))
+            if f"rating {rating:4.0f} care {care:6.3f} nodes {nodes:7d} whim {whim:.3f}" not in line:
                 raise SystemExit(f"not step {i} of this road: {line}")
             self.climb(line)
 
@@ -162,8 +182,7 @@ class Road:
             self.longer()
         return road(max(0.0, between(self.points, place)))
 
-    def place(self, style):
-        x = along(*style)
+    def place(self, x):
         while x > self.points[-1][1]:
             self.longer()
         return between([(b, a) for a, b in self.points], x)
@@ -232,7 +251,7 @@ def ahead(args, style, who, rating, count):
     """Points of `style` above the other. Every game is played to its end: who resigns, or agrees to a draw,
     hides a player who cannot win what is won."""
     if who == "before":
-        other = [f"cmd={args.before[0]}", f"option.Style={text(rows(args.before[1])[rating])}"]
+        other = [f"cmd={args.before[0]}", f"option.Style={rows(args.before[1])[rating]}"]
     else:
         other = [f"cmd={args.yardstick}", "option.UCI_LimitStrength=true", f"option.UCI_Elo={rating}", f"nodes={YARDSTICK[rating]}"]
     command = [
@@ -252,10 +271,10 @@ def ask(args, log, way, who, rating, level):
     for _ in range(4):
         if any(m[:2] == (who, rating) and abs(m.ahead - (level - rating)) <= NEAR for m in log.matches):
             return
-        place = Curve(log.matches).place(level) if log.matches else way.place(rows(args.before[1])[level])
+        place = Curve(log.matches).place(level) if log.matches else way.place(guess(level))
         place = max(0, round(place))
         style = way.style(place)
-        count = games(1000, style[2] + (rows(args.before[1])[rating][2] if who == "before" else YARDSTICK[rating]), 120)
+        count = games(1000, style[2] + (nodes(rows(args.before[1])[rating]) if who == "before" else YARDSTICK[rating]), 120)
         match = Match(who, rating, place, round(ahead(args, style, who, rating, count)), count)
         log.matches.append(match)
         log.add(f"{who} {rating}: {place} on the road is {match.ahead:+d} in {count}")
@@ -289,9 +308,12 @@ def main():
         place = curve.place(level)
         if place <= last or place < 0:
             raise SystemExit(f"level {level} is off the road, at {place:.0f}")
-        careless, blur, nodes = way.style(place)
-        table.append(f"    {{{careless:.3f}, {blur:.1f}, {nodes}}},  // {level}\n")
-        print(table[-1].rstrip(), f"±{curve.at(place)[1]:.0f}")
+        style = way.style(place)
+        if level < JOIN:
+            rating = between([(100, WEAKEST), (JOIN, way.style(curve.place(JOIN))[0])], level)
+            style = (rating, 0, style[2], 1)
+        table.append(f"    {{{text(style).replace(' ', ', ')}}},  // {level}\n")
+        print(table[-1].rstrip(), "as people" if level < JOIN else f"±{curve.at(place)[1]:.0f}")
         last = place
     args.out.write_text("".join(table))
 

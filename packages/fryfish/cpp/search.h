@@ -17,9 +17,6 @@ struct Limits {
   // slow ones. Past `soft` no new depth is started, past `hard` the search stops.
   uint64_t softNodes = ~0ULL, hardNodes = ~0ULL;
   int64_t softMs = INT64_MAX, hardMs = INT64_MAX;
-  // How far off every judgement may be, in centipawns, and which way: see `blurred`.
-  int blur = 0;
-  uint64_t seed = 0;
   // How many of the best moves get a line of their own. One plays, more explain.
   int lines = 1;
   // Someone will read the answer: the search ends as soon as more of it would
@@ -47,12 +44,6 @@ struct Result {
 
   Move best() const { return line.empty() ? Move{} : line[0]; }
 };
-
-// A judgement as a weaker player makes it: wrong by about `blur`, always the
-// same way for the same position and seed, so a plan built on a mistake is kept.
-// Far ahead or behind it clears up, or a weak player would never finish a won
-// game. Whole numbers only, so every device agrees.
-int blurred(int score, Key key, int blur, uint64_t seed);
 
 // What was learnt about positions already searched.
 class TranspositionTable {

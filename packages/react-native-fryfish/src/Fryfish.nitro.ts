@@ -4,7 +4,11 @@ import type { HybridObject } from 'react-native-nitro-modules'
 export interface ChosenMove {
   /** UCI, e.g. `e2e4` or `e7e8q`. */
   uci: string
-  /** Centipawns, for the side that moves: +100 wins half of the games. */
+  /**
+   * Centipawns, for the side that moves: +100 wins half of the games. The weakest
+   * levels do not look ahead: theirs is what the board is worth at a glance, with
+   * `depth` and `nodes` 0.
+   */
   score: number
   /** Moves to a forced mate: positive when the side that moves mates. Absent otherwise. */
   mate?: number

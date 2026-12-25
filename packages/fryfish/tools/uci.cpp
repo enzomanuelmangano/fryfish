@@ -52,6 +52,7 @@ int main(int argc, char** argv) {
   Position position;
   bool playable = position.setFen(Position::START);
   std::vector<Key> played;
+  Move last, before;
   std::optional<Style> style;
   uint64_t seed = std::random_device{}();
   int lines = 1;
@@ -78,7 +79,7 @@ int main(int argc, char** argv) {
     in >> word;
     if (word == "uci") {
       std::cout << "id name Fryfish\nid author Reactiive\noption name Hash type spin default 16 min 1 max 1024\n"
-                   // How a level plays: careless, blur, nodes (cpp/player.h).
+                   // How a level plays: rating, care, nodes, whim (cpp/player.h).
                    "option name Style type string default\noption name Explain type check default true\noption name Series type check default false\nuciok" << std::endl;
     } else if (word == "isready") {
       std::cout << "readyok" << std::endl;
@@ -94,7 +95,7 @@ int main(int argc, char** argv) {
 #endif
       Style s;
       if (name == "Style") {
-        if (in >> s.careless >> s.blur >> s.nodes) style = s;
+        if (in >> s.rating >> s.care >> s.nodes >> s.whim) style = s;
         else style.reset();  // any other word: at full strength again
       }
 #ifdef FRYFISH_TUNE
@@ -118,11 +119,13 @@ int main(int argc, char** argv) {
       }
       playable = position.setFen(fen);
       played.clear();
+      last = before = {};
       while (playable && in >> word) {
         const Move m = position.parse(word);
         if (!m) break;
         played.push_back(position.key);
         position = position.after(m);
+        before = last, last = m;
       }
     } else if (word == "go") {
       finish();
@@ -161,8 +164,8 @@ int main(int argc, char** argv) {
       if (fresh) engine.clear(series ? ~0ULL : limits.hardNodes);
       fresh = false;
       if (style) {
-        start([&player, position, played, style, seed] {
-          const Choice c = player.choose({position, played, (position.fullmove - 1) * 2 + position.side}, *style, seed, INT64_MAX);
+        start([&player, position, played, last, before, style, seed] {
+          const Choice c = player.choose({position, played, (position.fullmove - 1) * 2 + position.side, last, before}, *style, seed, INT64_MAX);
           std::cout << "info depth " << c.depth << " score cp " << c.score << " nodes " << c.nodes << "\nbestmove " << c.move.uci() << std::endl;
         });
         continue;
