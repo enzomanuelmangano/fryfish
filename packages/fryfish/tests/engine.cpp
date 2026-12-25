@@ -140,6 +140,9 @@ static void levels() {
     CHECK(a.rating <= b.rating && a.care <= b.care && a.nodes <= b.nodes && a.whim >= b.whim);
     CHECK(a.rating < b.rating || a.care < b.care || a.nodes < b.nodes || a.whim > b.whim);  // never two the same
   }
+  // What he looked at, he tells as he saw it, be it his only thought.
+  const Choice mated = player.choose(game("7r/2B2kpp/4ppb1/8/2P3P1/Q1Nqp3/PP6/RK5R w - - 0 26"), styleOf(1500), 1, INT64_MAX);
+  CHECK(mated.move.uci() == "b1c1" && mated.nodes > 0 && mated.score < -MATE_SCORE + 100);
   // Here the twelfth and the thirteenth thought are worth the same: the C++ library is not to choose
   // which one is dropped. (After a new network, another move: any, as long as all processors agree.)
   const auto tied = Game::from(Position::START, {"d2d3", "b7b6", "g1h3", "f7f5", "b2b4", "f5f4", "c2c3", "g7g5", "a2a3", "b8a6", "e1d2", "h7h5", "d1c2", "h8h7", "h1g1",

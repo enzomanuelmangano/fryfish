@@ -68,7 +68,7 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
   const auto began = std::chrono::steady_clock::now();
   const auto spent = [&] { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count(); };
   const Position& p = game.position;
-  // A move of a level ends any series, a careless one too.
+  // A move of a level ends any series.
   analysed_.clear();
   series_.clear();
   MoveList legal;
@@ -138,6 +138,8 @@ FRYFISH_SMALL Choice Player::choose(const Game& game, const Style& style, uint64
         t.worth -= care * (felt(r.score, kingAlone) - felt(t.score, kingAlone));
       }
       choice.nodes += r.nodes;
+    } else {
+      mind[0].score = r.score;  // the one that came to his mind is the one he found
     }
   }
 
